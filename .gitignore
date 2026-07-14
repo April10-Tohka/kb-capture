@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.env/
+*.egg-info/
+build/
+dist/
+
+# 敏感信息
+.env
+*.pem
+*.key
+
+# AI 编辑器
+.cursor/
+.claude/
+.workbuddy/
+*.local.md
+
+# IDE
+.idea/
+.vscode/
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# 日志/数据
+*.log
+*.db
+*.sqlite3

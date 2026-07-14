@@ -1,0 +1,11 @@
+# 知识库素材抓取助手 — Python 开发 / 测试 / 工程质量依赖
+# 安装: pip install -r requirements-dev.txt
+
+# 测试
+pytest
+pytest-cov                   # 覆盖率
+
+# 工程质量(企业级写法, 推荐接入 pre-commit)
+ruff                         # lint + 快速修复
+black                        # 格式化
+mypy                         # 静态类型检查
