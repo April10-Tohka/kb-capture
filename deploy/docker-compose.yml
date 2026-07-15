@@ -124,7 +124,8 @@ services:
   # ===================== AKHQ (Kafka 可视化治理面板) =====================
   # 仅复用现有 apache/kafka:4.3.1 的 INTERNAL listener (kafka:9092, docker 网络内)。
   # 不引入 schema-registry / connect (当前未使用)。
-  # 访问: http://localhost:8080  (WSL 内及 Windows 宿主经 WSL localhost 转发均可访问)
+  # 访问: http://localhost:8090  (WSL 内及 Windows 宿主经 WSL localhost 转发均可访问)
+  #   宿主机 8080 已被其他服务占用, 故对外映射到 8090; 容器内仍是 8080(healthcheck 探 8080 不变)。
   akhq:
     image: tchiotludo/akhq
     container_name: kb-akhq
@@ -133,7 +134,7 @@ services:
       kafka:
         condition: service_healthy
     ports:
-      - "8080:8080"
+      - "8090:8080"
     environment:
       AKHQ_CONFIGURATION: |
         akhq:
