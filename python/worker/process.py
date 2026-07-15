@@ -17,8 +17,8 @@ import asyncio
 from common.db import SessionLocal
 from common.repo_tasks import get_task_by_url_hash, set_task_status
 from common.repo_notes import note_exists_for_task
-from worker.stages.a_fetch import fetch
-from worker.stages.b_generate import generate
+from worker.stages.a_fetch import fetch, MIN_RICH_LEN
+from worker.stages.b_generate import generate, build_lightweight_note
 from worker.stages.c_persist import persist
 
 
@@ -57,15 +57,21 @@ def process(url_hash: str, payload: dict) -> None:
         print(f"❌ 抓取失败，task({task_id}) 置 failed")
         return
 
-    # 5) Stage B — Gemini 生成结构化笔记
-    try:
-        note = generate(url, source, article["title"], article["content"])
-    except Exception as e:
-        with SessionLocal() as session:
-            set_task_status(session, task_id, "failed", error=f"Gemini 生成失败: {e}")
-            session.commit()
-        print(f"❌ Gemini 生成失败: {e}")
-        return
+    # 5) Stage B — 生成笔记
+    # 薄页面（正文 < MIN_RICH_LEN）跳过 Gemini，直接存轻量笔记，避免浪费额度/生成垃圾摘要。
+    content = article["content"]
+    if len(content) < MIN_RICH_LEN:
+        print(f"📝 正文偏薄({len(content)}字)，跳过 Gemini，存轻量笔记")
+        note = build_lightweight_note(url, article["title"], content)
+    else:
+        try:
+            note = generate(url, source, article["title"], content)
+        except Exception as e:
+            with SessionLocal() as session:
+                set_task_status(session, task_id, "failed", error=f"Gemini 生成失败: {e}")
+                session.commit()
+            print(f"❌ Gemini 生成失败: {e}")
+            return
 
     # 6) Stage C — 落库 notes + 置 done 同事务提交
     try:

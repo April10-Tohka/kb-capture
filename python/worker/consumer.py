@@ -17,12 +17,25 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from kafka import KafkaConsumer
+from kafka.serializer import Deserializer
 
 from common.config import KAFKA_BROKER
 from worker.process import process
 
 TOPIC = "article.tasks"
 GROUP_ID = "article-workers"
+
+
+class _StringDeserializer(Deserializer):
+    """实现 kafka.serializer.Deserializer 接口，消除 lambda 反序列化的 DeprecationWarning。"""
+
+    def deserialize(self, topic, data):
+        return data.decode("utf-8") if data else None
+
+
+class _JsonDeserializer(Deserializer):
+    def deserialize(self, topic, data):
+        return json.loads(data.decode("utf-8")) if data else None
 
 
 def main() -> None:
@@ -32,8 +45,8 @@ def main() -> None:
         group_id=GROUP_ID,
         enable_auto_commit=False,
         auto_offset_reset="earliest",
-        key_deserializer=lambda m: m.decode("utf-8") if m else None,
-        value_deserializer=lambda m: json.loads(m.decode("utf-8")),
+        key_deserializer=_StringDeserializer(),
+        value_deserializer=_JsonDeserializer(),
     )
     print(f"📥 Kafka 消费者已启动 (broker={KAFKA_BROKER}, topic={TOPIC}, group={GROUP_ID})")
     print("   等待 article.tasks 消息... (Ctrl+C 退出)")

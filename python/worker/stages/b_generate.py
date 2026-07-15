@@ -13,6 +13,7 @@ from google import genai
 from google.genai import types
 
 from common.config import GEMINI_API_KEY, GEMINI_MODEL
+from worker.stages.a_fetch import MIN_RICH_LEN
 
 _client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 
@@ -46,6 +47,22 @@ def _sanitize_json(text: str) -> str:
             t = t[4:]
         t = t.strip()
     return t
+
+
+def build_lightweight_note(url: str, title: str, content: str) -> dict:
+    """薄页面（正文 < MIN_RICH_LEN）的轻量笔记：不调 Gemini。
+
+    只保留标题、原文片段与链接，ai_summary/qa 留空，等主人后续手工丰富。
+    """
+    md = f"# {title}\n\n> 原文链接：{url}\n\n{content}\n"
+    return {
+        "title": title,
+        "tags": [],
+        "ai_summary": "",
+        "my_thoughts": "",
+        "qa": [],
+        "markdown": md,
+    }
 
 
 def generate(url: str, source: str, title: str, content: str) -> dict:

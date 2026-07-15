@@ -18,6 +18,16 @@ _UI_NOISE = [
     "微信扫一扫", "识别二维码", "环境异常", "请使用微信客户端",
 ]
 
+# 正文长度阈值（字符数）：
+# - < MIN_CONTENT_LEN：视为空页 / 被拦截（JS 墙、反爬壳），任务置 failed。
+# - MIN_CONTENT_LEN <= len < MIN_RICH_LEN：薄页面（索引页/落地页），
+#   不调 Gemini，直接存轻量笔记，避免拿几句话去生成垃圾 AI 摘要。
+# - >= MIN_RICH_LEN：正常长文，走完整 Gemini 结构化笔记。
+# 想「更严格、薄页面也丢弃」就把 MIN_CONTENT_LEN 调大（如 200）；
+# 想「薄页面也调 Gemini 出摘要」就把 MIN_RICH_LEN 调小（如 30）。
+MIN_CONTENT_LEN = 20
+MIN_RICH_LEN = 80
+
 
 def _extract_content(html: str, url: str) -> tuple:
     """从 HTML 中抽取 (title, content)。微信直取 #js_content，其余回落 readability。"""
@@ -53,8 +63,12 @@ def _extract_content(html: str, url: str) -> tuple:
 
 
 def _looks_like_junk(content: str) -> bool:
-    """判定抓取结果是否无效：过短，或被拦截页的 UI 噪声词主导。"""
-    if len(content) < 200:
+    """判定抓取结果是否无效（真·被拦截/空页）。
+
+    仅当「短到无意义」(< MIN_CONTENT_LEN) 或「被 UI 噪声词主导」时返回 True。
+    薄但真实的正文（MIN_CONTENT_LEN 起）不在此列，交由调用方按 MIN_RICH_LEN 分流。
+    """
+    if len(content) < MIN_CONTENT_LEN:
         return True
     noise_chars = sum(content.count(w) * len(w) for w in _UI_NOISE)
     return noise_chars >= 30 and noise_chars * 2 >= len(content)
