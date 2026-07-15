@@ -19,6 +19,26 @@ def note_exists_for_task(session: Session, task_id) -> bool:
     return row is not None
 
 
+def get_note_sync_state(session: Session, task_id) -> dict | None:
+    """取 notes 的标题/正文/标签与同步状态，供幂等跳过路径做派生输出补推（backfill/retry）。"""
+    row = session.execute(
+        text(
+            "SELECT title, markdown, tags, sync_feishu_status, sync_obsidian_status "
+            "FROM notes WHERE task_id = :id"
+        ),
+        {"id": task_id},
+    ).first()
+    if row is None:
+        return None
+    return {
+        "title": row[0],
+        "markdown": row[1],
+        "tags": row[2] or [],
+        "sync_feishu_status": row[3],
+        "sync_obsidian_status": row[4],
+    }
+
+
 def insert_note(
     session: Session,
     *,
@@ -52,4 +72,39 @@ def insert_note(
             "ai_summary": ai_summary,
             "qa": qa_payload,
         },
+    )
+
+
+def update_sync(
+    session: Session,
+    task_id,
+    *,
+    feishu_url: str | None = None,
+    obsidian_path: str | None = None,
+    sync_feishu_status: str | None = None,
+    sync_obsidian_status: str | None = None,
+) -> None:
+    """回写 notes 的飞书/Obsidian 同步结果（Phase 6 派生输出）。仅更新传入的字段。
+
+    sync_*_status 取值来自 sync_status 枚举：pending / success / failed。
+    调用方（process.py）在 D/E 各自独立的短事务里调用本函数，失败不影响已落库笔记。
+    """
+    sets, params = [], {"task_id": task_id}
+    if feishu_url is not None:
+        sets.append("feishu_url = :feishu_url")
+        params["feishu_url"] = feishu_url
+    if obsidian_path is not None:
+        sets.append("obsidian_path = :obsidian_path")
+        params["obsidian_path"] = obsidian_path
+    if sync_feishu_status is not None:
+        sets.append("sync_feishu_status = :sync_feishu_status")
+        params["sync_feishu_status"] = sync_feishu_status
+    if sync_obsidian_status is not None:
+        sets.append("sync_obsidian_status = :sync_obsidian_status")
+        params["sync_obsidian_status"] = sync_obsidian_status
+    if not sets:
+        return
+    session.execute(
+        text(f"UPDATE notes SET {', '.join(sets)} WHERE task_id = :task_id"),
+        params,
     )
