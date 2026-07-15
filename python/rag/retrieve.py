@@ -73,16 +73,21 @@ def retrieve(query: str, top_k: int = 5, chunk_types: list | None = None) -> lis
             ]
         )
     qc = _qc()
-    # qdrant-client >=1.9 移除了旧 search()，统一用 query()（签名/返回类型一致）。
-    # 用 hasattr 兜底，避免版本漂移再次踩坑。
-    if hasattr(qc, "query"):
-        hits = qc.query(
-            COLLECTION, qvec, limit=top_k, query_filter=filt, with_payload=True
+    if hasattr(qc, "query_points"):
+        # 新版推荐 API：直接传 Gemini 算好的原始向量 list，不触发 qdrant 的
+        # fastembed 隐式推理（旧 query()/search() 已废弃/移除）。返回 QueryResponse.points
+        resp = qc.query_points(
+            COLLECTION,
+            query=qvec,
+            query_filter=filt,
+            limit=top_k,
+            with_payload=True,
         )
+        hits = resp.points
+    elif hasattr(qc, "query"):
+        hits = qc.query(COLLECTION, qvec, limit=top_k, query_filter=filt, with_payload=True)
     else:
-        hits = qc.search(
-            COLLECTION, qvec, limit=top_k, query_filter=filt, with_payload=True
-        )
+        hits = qc.search(COLLECTION, qvec, limit=top_k, query_filter=filt, with_payload=True)
     out = []
     for h in hits:
         pl = h.payload or {}
