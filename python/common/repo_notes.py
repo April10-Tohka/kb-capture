@@ -184,3 +184,38 @@ def set_rag_status(session: Session, task_id, status: str) -> None:
         text("UPDATE notes SET rag_status = :s WHERE task_id = :id"),
         {"s": status, "id": task_id},
     )
+
+
+def list_notes(session: Session, limit: int = 20) -> list:
+    """列出最近笔记（Phase 8 CLI 用）：title / source_url / tags / 各同步状态 / rag_status。"""
+    rows = session.execute(
+        text(
+            "SELECT title, source_url, tags, sync_feishu_status, "
+            "sync_obsidian_status, rag_status, created_at "
+            "FROM notes ORDER BY created_at DESC NULLS LAST LIMIT :lim"
+        ),
+        {"lim": limit},
+    ).fetchall()
+    return [
+        {
+            "title": r[0],
+            "source_url": r[1],
+            "tags": r[2] or [],
+            "sync_feishu_status": r[3],
+            "sync_obsidian_status": r[4],
+            "rag_status": r[5],
+            "created_at": str(r[6]) if r[6] is not None else None,
+        }
+        for r in rows
+    ]
+
+
+def get_note_brief(session: Session, note_id) -> tuple | None:
+    """取笔记简要信息（title, source_url, tags），供检索命中补全与命令路由使用。"""
+    r = session.execute(
+        text("SELECT title, source_url, tags FROM notes WHERE id = :id"),
+        {"id": note_id},
+    ).first()
+    if r is None:
+        return None
+    return (r[0], r[1], r[2] or [])

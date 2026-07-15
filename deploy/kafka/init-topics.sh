@@ -18,7 +18,7 @@ fi
 echo "using kafka-topics: $KAFKA_TOPICS_SH"
 
 BOOTSTRAP="kafka:9092"
-TOPICS="article.tasks article.tasks.retry article.tasks.dlq article.sync"
+TOPICS="article.tasks article.tasks.retry article.tasks.dlq article.sync feishu.commands"
 
 for t in $TOPICS; do
   "$KAFKA_TOPICS_SH" \

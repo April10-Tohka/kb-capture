@@ -21,6 +21,7 @@ type Message struct {
 	ChatType    string // "group" | "p2p"
 	MessageType string // "text" | "image" | "file" | ...
 	URLs        []string
+	Text        string // 解析后的纯文本(命令路由用); 非 text 消息为空
 	RawContent  string
 }
 
@@ -137,6 +138,7 @@ func (c *Client) onMessageReceive(ctx context.Context, event *larkim.P2MessageRe
 		ChatType:    chatType,
 		MessageType: messageType,
 		URLs:        urls,
+		Text:        text,
 		RawContent:  content,
 	}
 	return c.handler(ctx, m)

@@ -50,6 +50,9 @@ LARK_WIKI_PARENT_NODE_TOKEN = _get("LARK_WIKI_PARENT_NODE_TOKEN", "")
 QDRANT_HOST = _get("QDRANT_HOST", "localhost")
 QDRANT_PORT = int(_get("QDRANT_PORT", "6333"))
 
+# Phase 8 用：检索 HTTP 服务监听端口（FastAPI）
+RAG_API_PORT = int(_get("RAG_API_PORT", "8000"))
+
 
 def pg_dsn() -> str:
     """拼 SQLAlchemy 连接串（psycopg 3 驱动）。"""

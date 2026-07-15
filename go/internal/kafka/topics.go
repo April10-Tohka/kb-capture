@@ -7,4 +7,5 @@ const (
 	TopicArticleRetry = "article.tasks.retry" // 重试(Postgres 调度式, 由 relay/调度器重投)
 	TopicArticleDLQ   = "article.tasks.dlq"   // 死信(耗尽重试)
 	TopicArticleSync  = "article.sync"        // 补偿同步(Go 补偿任务发, Python 消费重推飞书/Obsidian)
+	TopicFeishuCommands = "feishu.commands"    // 飞书命令路由(Go 检测命令转发, Python 消费路由+回复发飞书)
 )
