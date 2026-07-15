@@ -10,7 +10,9 @@ func IsCommand(text string) bool {
 		return true
 	}
 	// 中文习惯写法：问：/问:/问 （全角冒号、半角冒号或空格后接问题）
-	if len(t) >= 2 && t[0] == '问' && (t[1] == '：' || t[1] == ':' || t[1] == ' ') {
+	// 注意：字符串下标返回 byte，中文需用 []rune 按字符比较
+	r := []rune(t)
+	if len(r) >= 2 && r[0] == '问' && (r[1] == '：' || r[1] == ':' || r[1] == ' ') {
 		return true
 	}
 	return false
@@ -37,8 +39,9 @@ func ParseCommand(text string) (cmd string, args string, ok bool) {
 		}
 		return c, a, true
 	}
-	if len(t) >= 2 && t[0] == '问' && (t[1] == '：' || t[1] == ':' || t[1] == ' ') {
-		return "ask", strings.TrimSpace(t[2:]), true
+	r := []rune(t)
+	if len(r) >= 2 && r[0] == '问' && (r[1] == '：' || r[1] == ':' || r[1] == ' ') {
+		return "ask", strings.TrimSpace(string(r[2:])), true
 	}
 	return "", t, false
 }
