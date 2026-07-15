@@ -9,3 +9,5 @@ readability-lxml>=0.8
 python-dotenv>=1.0
 # Phase 6 推飞书知识库 / 写 Obsidian 会用到，提前装好省一次安装
 lark-oapi>=1.2
+# Phase 7 RAG 向量化：Qdrant 客户端（向量库容器已在 docker-compose）
+qdrant-client>=1.9

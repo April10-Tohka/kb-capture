@@ -23,7 +23,7 @@ def get_note_sync_state(session: Session, task_id) -> dict | None:
     """取 notes 的标题/正文/标签与同步状态，供幂等跳过路径做派生输出补推（backfill/retry）。"""
     row = session.execute(
         text(
-            "SELECT title, markdown, tags, sync_feishu_status, sync_obsidian_status "
+            "SELECT title, markdown, tags, sync_feishu_status, sync_obsidian_status, rag_status "
             "FROM notes WHERE task_id = :id"
         ),
         {"id": task_id},
@@ -36,6 +36,7 @@ def get_note_sync_state(session: Session, task_id) -> dict | None:
         "tags": row[2] or [],
         "sync_feishu_status": row[3],
         "sync_obsidian_status": row[4],
+        "rag_status": row[5],
     }
 
 
@@ -107,4 +108,79 @@ def update_sync(
     session.execute(
         text(f"UPDATE notes SET {', '.join(sets)} WHERE task_id = :task_id"),
         params,
+    )
+
+
+def get_note_for_rag(session: Session, task_id) -> dict | None:
+    """取一篇笔记的切片原料（Phase 7 用）：markdown / qa / ai_summary / 标题 / 标签 / 链接。
+
+    返回 dict 含 note 自身 uuid(id)、task_id、title、source_url、tags、markdown、qa(list)、ai_summary。
+    qa_jsonb 存的是 {"my_thoughts":..., "qa":[...]} 结构，这里抽出 qa 列表。
+    """
+    row = session.execute(
+        text(
+            "SELECT id, task_id, title, source_url, tags, markdown, qa_jsonb, ai_summary "
+            "FROM notes WHERE task_id = :id"
+        ),
+        {"id": task_id},
+    ).first()
+    if row is None:
+        return None
+    raw_qa = row[6]
+    if isinstance(raw_qa, str):
+        try:
+            raw_qa = json.loads(raw_qa)
+        except json.JSONDecodeError:
+            raw_qa = {}
+    if isinstance(raw_qa, dict):
+        qa = raw_qa.get("qa", []) or []
+    elif isinstance(raw_qa, list):
+        qa = raw_qa
+    else:
+        qa = []
+    return {
+        "id": row[0],
+        "task_id": row[1],
+        "title": row[2],
+        "source_url": row[3],
+        "tags": row[4] or [],
+        "markdown": row[5] or "",
+        "qa": qa,
+        "ai_summary": row[7] or "",
+    }
+
+
+def replace_chunks(session: Session, note_id, chunks: list) -> None:
+    """整篇重建分块（Phase 7 幂等）：先删旧行，再插新行。
+
+    chunks: list[dict]{chunk_index, chunk_type, heading, content, qdrant_id}
+    qdrant_id 唯一索引保证即使并发也不会出现重复行。
+    """
+    session.execute(text("DELETE FROM chunks WHERE note_id = :nid"), {"nid": note_id})
+    for c in chunks:
+        session.execute(
+            text(
+                """
+                INSERT INTO chunks
+                    (note_id, chunk_index, chunk_type, heading, content, qdrant_id)
+                VALUES
+                    (:note_id, :chunk_index, :chunk_type, :heading, :content, :qdrant_id)
+                """
+            ),
+            {
+                "note_id": note_id,
+                "chunk_index": c["chunk_index"],
+                "chunk_type": c["chunk_type"],
+                "heading": c.get("heading", ""),
+                "content": c["content"],
+                "qdrant_id": c["qdrant_id"],
+            },
+        )
+
+
+def set_rag_status(session: Session, task_id, status: str) -> None:
+    """回写 notes.rag_status（pending/success/failed）。"""
+    session.execute(
+        text("UPDATE notes SET rag_status = :s WHERE task_id = :id"),
+        {"s": status, "id": task_id},
     )

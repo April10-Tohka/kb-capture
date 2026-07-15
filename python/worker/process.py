@@ -1,4 +1,4 @@
-"""Phase 5/6 流水线入口：消费一条 article.tasks 消息，跑通 A→B→C→D→E。
+"""Phase 5/6/7 流水线入口：消费一条 article.tasks 消息，跑通 A→B→C→D→E→F。
 
 流程：
 1. 用 Kafka message key(url_hash) 反查 tasks 拿 task_id。
@@ -9,6 +9,7 @@
 6. 跑 C(落库 notes) 与置 tasks.status='done' 同事务提交。
 7. 跑 D(推飞书知识库) → 回写 feishu_url + sync_feishu_status。
 8. 跑 E(写 Obsidian) → 回写 obsidian_path + sync_obsidian_status。
+9. 跑 F(RAG 切片 + Qdrant 向量化) → 回写 rag_status='success'。
 
 注意：
 - A/B 在 DB session 之外执行（避免长事务占用连接）。
@@ -21,12 +22,18 @@ import asyncio
 
 from common.db import SessionLocal
 from common.repo_tasks import get_task_by_url_hash, set_task_status
-from common.repo_notes import note_exists_for_task, get_note_sync_state, update_sync
+from common.repo_notes import (
+    note_exists_for_task,
+    get_note_sync_state,
+    update_sync,
+    set_rag_status,
+)
 from worker.stages.a_fetch import fetch, MIN_RICH_LEN
 from worker.stages.b_generate import generate, build_lightweight_note
 from worker.stages.c_persist import persist
 from worker.stages.d_push_feishu import push_to_feishu
 from worker.stages.e_write_obsidian import write_obsidian
+from worker.stages.f_rag import build_and_index
 
 
 def process(url_hash: str, payload: dict) -> None:
@@ -45,14 +52,18 @@ def process(url_hash: str, payload: dict) -> None:
         task_id = task["id"]
 
         # 2) 幂等跳过：notes 已存在 → A/B/C 不再跑（重投无害、避免重复建飞书文档）。
-        #    但若派生输出（飞书/Obsidian）尚未 success，仍按状态补推（backfill/retry）。
+        #    但若派生输出（飞书/Obsidian/RAG）尚未 success，仍按状态补推（backfill/retry）。
         if note_exists_for_task(session, task_id):
             st = get_note_sync_state(session, task_id)
             if st and (st["sync_feishu_status"] != "success"
-                       or st["sync_obsidian_status"] != "success"):
-                _sync_derivatives(
-                    task_id, url, source, st["title"], st["markdown"] or "", st["tags"]
-                )
+                       or st["sync_obsidian_status"] != "success"
+                       or st["rag_status"] != "success"):
+                if st["sync_feishu_status"] != "success" or st["sync_obsidian_status"] != "success":
+                    _sync_derivatives(
+                        task_id, url, source, st["title"], st["markdown"] or "", st["tags"]
+                    )
+                if st["rag_status"] != "success":
+                    _run_rag(task_id)
                 print(f"⚠️ notes 已存在(task_id={task_id})，跳过 A/B；派生输出按状态补推")
             else:
                 print(f"⚠️ notes 已存在(task_id={task_id})，全套已完成，跳过")
@@ -108,6 +119,9 @@ def process(url_hash: str, payload: dict) -> None:
     note_md = note.get("markdown", "")
     _sync_derivatives(task_id, url, source, note_title, note_md, note.get("tags", []))
 
+    # 9) Stage F — RAG 切片 + Qdrant 向量化（派生输出；失败不影响已落库笔记）
+    _run_rag(task_id)
+
 
 def _sync_derivatives(
     task_id, url: str, source: str, title, markdown: str, tags: list
@@ -153,4 +167,20 @@ def _mark_sync(
             sync_feishu_status=feishu,
             sync_obsidian_status=obsidian,
         )
+        session.commit()
+
+
+def _run_rag(task_id) -> None:
+    """Stage F：切片 + 向量化 + 落库；失败只置 rag_status='failed'，不影响已落库笔记。"""
+    try:
+        build_and_index(task_id)
+    except Exception as e:
+        _mark_rag(task_id, "failed")
+        print(f"⚠️ RAG 向量化失败（笔记已落库，不影响）: {e}")
+
+
+def _mark_rag(task_id, status: str) -> None:
+    """在独立短事务里回写 notes.rag_status（pending/success/failed）。"""
+    with SessionLocal() as session:
+        set_rag_status(session, task_id, status)
         session.commit()

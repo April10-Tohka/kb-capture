@@ -32,6 +32,11 @@ KAFKA_BROKER = _get("KAFKA_BROKER", "localhost:9093")
 GEMINI_API_KEY = _get("GEMINI_API_KEY", "")
 GEMINI_MODEL = _get("GEMINI_MODEL", "gemini-2.5-flash")
 
+# Phase 7 用：embedding 模型（与 GEMINI_API_KEY 共用）。gemini-embedding-001 默认 3072 维，
+# 这里用 output_dimensionality 压到 1536，省 Qdrant 存储；集合维度按首条返回向量自适应创建。
+EMBEDDING_MODEL = _get("EMBEDDING_MODEL", "gemini-embedding-001")
+EMBEDDING_DIM = int(_get("EMBEDDING_DIM", "1536"))
+
 # Phase 6 用：本地 Obsidian 仓库绝对路径
 OBSIDIAN_DIR = _get("OBSIDIAN_DIR", "")
 
