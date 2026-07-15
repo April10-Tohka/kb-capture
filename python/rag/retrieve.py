@@ -72,9 +72,17 @@ def retrieve(query: str, top_k: int = 5, chunk_types: list | None = None) -> lis
                 for t in chunk_types
             ]
         )
-    hits = _qc().search(
-        COLLECTION, qvec, limit=top_k, query_filter=filt, with_payload=True
-    )
+    qc = _qc()
+    # qdrant-client >=1.9 移除了旧 search()，统一用 query()（签名/返回类型一致）。
+    # 用 hasattr 兜底，避免版本漂移再次踩坑。
+    if hasattr(qc, "query"):
+        hits = qc.query(
+            COLLECTION, qvec, limit=top_k, query_filter=filt, with_payload=True
+        )
+    else:
+        hits = qc.search(
+            COLLECTION, qvec, limit=top_k, query_filter=filt, with_payload=True
+        )
     out = []
     for h in hits:
         pl = h.payload or {}
