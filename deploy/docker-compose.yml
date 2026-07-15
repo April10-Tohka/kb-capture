@@ -121,6 +121,34 @@ services:
       - "up"
     restart: "no"
 
+  # ===================== AKHQ (Kafka 可视化治理面板) =====================
+  # 仅复用现有 apache/kafka:4.3.1 的 INTERNAL listener (kafka:9092, docker 网络内)。
+  # 不引入 schema-registry / connect (当前未使用)。
+  # 访问: http://localhost:8080  (WSL 内及 Windows 宿主经 WSL localhost 转发均可访问)
+  akhq:
+    image: tchiotludo/akhq
+    container_name: kb-akhq
+    restart: unless-stopped
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      AKHQ_CONFIGURATION: |
+        akhq:
+          connections:
+            kb-kafka:
+              properties:
+                bootstrap.servers: "kafka:9092"
+    # AKHQ 基于 eclipse-temurin, 自带 bash; 仅探端口是否监听 (不校验应用就绪, 启动较快)
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/8080'"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
   # ===== App 服务(go-service / python-worker / python-api) 在 Phase 1+ 添加 =====
   # 届时各自用 build context 指向 ../go 与 ../python, 连入同一默认网络即可。
 
