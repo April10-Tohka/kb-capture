@@ -20,10 +20,13 @@ type Producer struct {
 }
 
 // NewProducer 构造生产者。brokers 形如 []string{"localhost:9092"}。
+// 注意: Writer 不预设 Topic(topic 仅存于 struct), 每条 Message 自行带 Topic,
+// 这样 Publish(固定 topic) 与 PublishToTopic(显式覆盖 topic) 才能共用同一 Writer。
+// kafka-go 不允许 Writer 与 Message 同时设 Topic(会报
+// "Topic must not be specified for both Writer and Message")。
 func NewProducer(brokers []string, topic string) *Producer {
 	w := &kafka.Writer{
 		Addr:         kafka.TCP(brokers...),
-		Topic:        topic,
 		Balancer:     &kafka.Hash{},
 		RequiredAcks: kafka.RequireAll,
 		Async:        false,
@@ -41,10 +44,9 @@ func (p *Producer) Publish(ctx context.Context, key string, value []byte) error 
 	return nil
 }
 
-// PublishToTopic 发送一条显式指定 topic 的消息(覆盖 Writer 的固定 topic)。
-// relay 用它在同一生产者上把不同 outbox 行投递到各自记录的 topic
-// (ingest 写 article.tasks, 重试调度写 article.tasks), 而不必每个 topic 建一个 Writer。
-// 注意: kafka-go 在 msg.Topic 非空时优先用它, 与 Writer.Topic 无关。
+// PublishToTopic 发送一条显式指定 topic 的消息(覆盖 struct 的固定 topic)。
+// relay 用它在同一生产者上把不同 outbox 行投递到各自记录的 topic,
+// 而不必每个 topic 建一个 Writer。因 Writer 不预设 Topic, 此处 msg.Topic 即为有效目标。
 func (p *Producer) PublishToTopic(ctx context.Context, topic, key string, value []byte) error {
 	msg := kafka.Message{Topic: topic, Key: []byte(key), Value: value}
 	if err := p.writer.WriteMessages(ctx, msg); err != nil {

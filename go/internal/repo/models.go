@@ -192,7 +192,7 @@ type Chunk struct {
 	NoteID     uuid.UUID `json:"note_id"`
 	ChunkIndex int32     `json:"chunk_index"`
 	Content    *string   `json:"content"`
-	MilvusID   *string   `json:"milvus_id"`
+	QdrantID   *string   `json:"qdrant_id"`
 }
 
 type Note struct {

@@ -2,11 +2,26 @@
 # Phase 0: 确保 4 个 Kafka topic 存在 (key=url_hash, replication-factor=1 单机)
 set -e
 
+# 官方 apache/kafka 镜像的 kafka-topics.sh 不一定在 $PATH(已实测: docker exec 提示 not found),
+# 故按候选路径逐个探测, 命中即用。
+KAFKA_TOPICS_SH=""
+for c in kafka-topics.sh /opt/kafka/bin/kafka-topics.sh /opt/kafka/bin/kafka-topics; do
+  if command -v "$c" >/dev/null 2>&1 || [ -x "$c" ]; then
+    KAFKA_TOPICS_SH="$c"
+    break
+  fi
+done
+if [ -z "$KAFKA_TOPICS_SH" ]; then
+  echo "ERROR: 找不到 kafka-topics.sh (已尝试 PATH 与 /opt/kafka/bin)"
+  exit 1
+fi
+echo "using kafka-topics: $KAFKA_TOPICS_SH"
+
 BOOTSTRAP="kafka:9092"
 TOPICS="article.tasks article.tasks.retry article.tasks.dlq article.sync"
 
 for t in $TOPICS; do
-  kafka-topics.sh \
+  "$KAFKA_TOPICS_SH" \
     --bootstrap-server "$BOOTSTRAP" \
     --create \
     --if-not-exists \

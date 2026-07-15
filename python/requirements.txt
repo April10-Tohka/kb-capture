@@ -1,31 +1,11 @@
-# 知识库素材抓取助手 — Python 运行时依赖
-# 安装: pip install -r requirements.txt  (建议先建 venv)
-# 锁定可复现版本: pip freeze > requirements.lock
-
-# ===== Web 框架(检索服务 python/api) =====
-fastapi
-uvicorn[standard]          # ASGI 服务器, FastAPI 跑起来必须要
-
-# ===== Kafka 消费(python/worker) =====
-kafka-python                # 消费 article.tasks / article.sync; enable_auto_commit=False 手动控制 offset
-
-# ===== 数据库 =====
-sqlalchemy
-psycopg[binary]             # PG 驱动(psycopg 3, 非老 psycopg2; binary 版免编译依赖)
-
-# ===== LLM / 抓取 =====
-google-genai                 # Gemini 官方新版 SDK(生成笔记 + embedding 都用它; 取代 demo 里的 google-generativeai)
-httpx                        # 抓网页 + 服务间 HTTP 客户端(异步友好)
-beautifulsoup4
-readability-lxml             # 网页正文提取, 去广告去噪音
-lxml                         # readability-lxml 底层依赖, 显式装避免隐式版本问题
-
-# ===== 向量库 =====
-pymilvus                     # Milvus 官方 Python SDK
-
-# ===== 飞书 =====
-lark-oapi                    # 飞书官方 Python SDK(写知识库文档、发群消息)
-
-# ===== 可靠性 / 工程化 =====
-tenacity                      # 重试装饰器, 抓取失败 / Gemini 调用失败时用 @retry 包一层
-python-dotenv                 # 读 .env
+# Phase 5 依赖（Python worker 消费 Kafka + 抓取 + Gemini + 落库 PG）
+kafka-python>=2.0.2
+sqlalchemy>=2.0
+psycopg[binary]>=3.1
+google-genai>=0.3
+httpx>=0.27
+beautifulsoup4>=4.12
+readability-lxml>=0.8
+python-dotenv>=1.0
+# Phase 6 推飞书知识库 / 写 Obsidian 会用到，提前装好省一次安装
+lark-oapi>=1.2
