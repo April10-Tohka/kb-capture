@@ -20,7 +20,7 @@ def get_task_by_url_hash(session: Session, url_hash: str) -> dict | None:
 def set_task_status(
     session: Session, task_id, status: str, error: str | None = None
 ) -> None:
-    """推进任务生命周期状态（processing / done / failed）。"""
+    """推进任务生命周期状态（processing / done / failed / dead）。"""
     session.execute(
         text(
             "UPDATE tasks SET status = :s, last_error = :e, updated_at = now() "
@@ -28,3 +28,15 @@ def set_task_status(
         ),
         {"s": status, "e": error, "id": task_id},
     )
+
+
+def increment_retry_count(session: Session, task_id) -> int:
+    """递增 tasks.retry_count 并返回新值（Phase 9 重试上限判定用）。"""
+    row = session.execute(
+        text(
+            "UPDATE tasks SET retry_count = retry_count + 1, updated_at = now() "
+            "WHERE id = :id RETURNING retry_count"
+        ),
+        {"id": task_id},
+    ).scalar()
+    return row or 0

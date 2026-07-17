@@ -36,6 +36,18 @@ from worker.stages.e_write_obsidian import write_obsidian
 from worker.stages.f_rag import build_and_index
 
 
+class ProcessingError(Exception):
+    """Phase 9: 处理流水线致命失败（A/B/C 阶段）。
+
+    retryable=True 表示可重试（抓取/Gemini/落库抖动），由消费者按重试次数决定
+    重投或进 DLQ；retryable=False 表示不可重试（如参数/权限类），直接进 DLQ。
+    """
+
+    def __init__(self, message: str, retryable: bool = True):
+        super().__init__(message)
+        self.retryable = retryable
+
+
 def process(url_hash: str, payload: dict) -> None:
     url = payload.get("url", "")
     source = payload.get("source", "web")
@@ -82,7 +94,7 @@ def process(url_hash: str, payload: dict) -> None:
             set_task_status(session, task_id, "failed", error="抓取正文失败/被拦截")
             session.commit()
         print(f"❌ 抓取失败，task({task_id}) 置 failed")
-        return
+        raise ProcessingError("抓取正文失败/被拦截", retryable=True)
 
     # 5) Stage B — 生成笔记
     # 薄页面（正文 < MIN_RICH_LEN）跳过 Gemini，直接存轻量笔记，避免浪费额度/生成垃圾摘要。
@@ -98,7 +110,7 @@ def process(url_hash: str, payload: dict) -> None:
                 set_task_status(session, task_id, "failed", error=f"Gemini 生成失败: {e}")
                 session.commit()
             print(f"❌ Gemini 生成失败: {e}")
-            return
+            raise ProcessingError(f"Gemini 生成失败: {e}", retryable=True)
 
     # 6) Stage C — 落库 notes + 置 done 同事务提交
     try:
@@ -110,7 +122,7 @@ def process(url_hash: str, payload: dict) -> None:
             set_task_status(session, task_id, "failed", error=f"落库失败: {e}")
             session.commit()
         print(f"❌ 落库失败: {e}")
-        return
+        raise ProcessingError(f"落库失败: {e}", retryable=True)
 
     print(f"✅ 笔记已落库 task({task_id}) title={note.get('title')!r}")
 
