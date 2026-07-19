@@ -53,6 +53,16 @@ QDRANT_PORT = int(_get("QDRANT_PORT", "6333"))
 # Phase 8 用：检索 HTTP 服务监听端口（FastAPI）
 RAG_API_PORT = int(_get("RAG_API_PORT", "8000"))
 
+# Phase 9.5 超时配置（防止单条消息无超时挂死整条流 / 拖累并发）
+HTTP_TIMEOUT = float(_get("HTTP_TIMEOUT", "30"))        # 网页抓取 httpx 超时(秒)
+GEMINI_TIMEOUT = float(_get("GEMINI_TIMEOUT", "120"))   # Gemini 生成/embedding 超时(秒)
+QDRANT_TIMEOUT = float(_get("QDRANT_TIMEOUT", "60"))    # Qdrant 操作超时(秒)
+FEISHU_TIMEOUT_MS = int(_get("FEISHU_TIMEOUT_MS", "30000"))  # 飞书 OpenAPI 超时(毫秒)
+
+# Phase 9.5 处理 Worker 并发与墙钟保护
+WORKER_CONCURRENCY = int(_get("WORKER_CONCURRENCY", "4"))       # 并发处理线程数
+WORKER_PROCESS_TIMEOUT = float(_get("WORKER_PROCESS_TIMEOUT", "180"))  # 单条处理墙钟上限(秒)
+
 
 def pg_dsn() -> str:
     """拼 SQLAlchemy 连接串（psycopg 3 驱动）。"""

@@ -12,10 +12,14 @@ from datetime import datetime
 from google import genai
 from google.genai import types
 
-from common.config import GEMINI_API_KEY, GEMINI_MODEL
+from common.config import GEMINI_API_KEY, GEMINI_MODEL, GEMINI_TIMEOUT
 from worker.stages.a_fetch import MIN_RICH_LEN
 
-_client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
+_client = (
+    genai.Client(api_key=GEMINI_API_KEY, http_options=types.HttpOptions(timeout=GEMINI_TIMEOUT))
+    if GEMINI_API_KEY
+    else None
+)
 
 _PROMPT_TEMPLATE = """你是一个专业的知识库管理助手。请阅读以下文章正文，并提取出相关信息。
 你必须严格按照下面的 JSON 格式输出（不要添加任何多余的解释文字或 markdown 代码块）：

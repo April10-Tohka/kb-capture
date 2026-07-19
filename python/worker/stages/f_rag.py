@@ -24,6 +24,8 @@ from common.config import (
     EMBEDDING_DIM,
     QDRANT_HOST,
     QDRANT_PORT,
+    GEMINI_TIMEOUT,
+    QDRANT_TIMEOUT,
 )
 from common.db import SessionLocal
 from common.repo_notes import get_note_for_rag, replace_chunks, set_rag_status
@@ -43,15 +45,18 @@ def _gemini():
         if not GEMINI_API_KEY:
             raise RuntimeError("GEMINI_API_KEY 未配置，无法生成 embedding。")
         from google import genai
+        from google.genai import types
 
-        _client = genai.Client(api_key=GEMINI_API_KEY)
+        _client = genai.Client(
+            api_key=GEMINI_API_KEY, http_options=types.HttpOptions(timeout=GEMINI_TIMEOUT)
+        )
     return _client
 
 
 def _qdrant_client() -> QdrantClient:
     global _qdrant
     if _qdrant is None:
-        _qdrant = QdrantClient(host=QDRANT_HOST, port=QDRANT_PORT)
+        _qdrant = QdrantClient(host=QDRANT_HOST, port=QDRANT_PORT, timeout=QDRANT_TIMEOUT)
     return _qdrant
 
 

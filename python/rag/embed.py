@@ -3,7 +3,7 @@
 与 worker/stages/f_rag.py 的 _embed 逻辑一致，但独立成模块，避免检索服务导入
 f_rag（f_rag 依赖完整笔记流水线，检索场景只需 embedding）。
 """
-from common.config import GEMINI_API_KEY, EMBEDDING_MODEL, EMBEDDING_DIM
+from common.config import GEMINI_API_KEY, EMBEDDING_MODEL, EMBEDDING_DIM, GEMINI_TIMEOUT
 
 _client = None
 
@@ -14,8 +14,11 @@ def _gemini():
         if not GEMINI_API_KEY:
             raise RuntimeError("GEMINI_API_KEY 未配置，无法生成 embedding。")
         from google import genai
+        from google.genai import types
 
-        _client = genai.Client(api_key=GEMINI_API_KEY)
+        _client = genai.Client(
+            api_key=GEMINI_API_KEY, http_options=types.HttpOptions(timeout=GEMINI_TIMEOUT)
+        )
     return _client
 
 

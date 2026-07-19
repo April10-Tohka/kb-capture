@@ -34,7 +34,11 @@ from kafka.serializer import Deserializer
 from common.config import KAFKA_BROKER
 from common.db import SessionLocal
 from common.repo_notes import list_notes
-from common.repo_commands import command_already_processed, mark_command_processed
+from common.repo_commands import (
+    command_already_processed,
+    mark_command_processed,
+    ensure_processed_commands,
+)
 from common.kafka_producer import publish
 
 # 注意：rag.retrieve(依赖 qdrant_client) 与 common.feishu_client(依赖 lark_oapi)
@@ -201,6 +205,14 @@ def _to_dlq(message_id, payload, error: str) -> None:
 
 
 def main() -> None:
+    # 自愈合：确保幂等表存在（防御迁移 0005 未落库导致 router 在首条消息处静默崩溃）
+    try:
+        with SessionLocal() as s:
+            ensure_processed_commands(s)
+        print("✓ processed_commands 表已就绪（缺失则自动创建）")
+    except Exception as e:
+        print(f"⚠️ 无法确保 processed_commands 表: {e}（仍继续，消息级 DB 错误会被隔离）")
+
     consumer = KafkaConsumer(
         TOPIC,
         bootstrap_servers=[KAFKA_BROKER],
@@ -225,12 +237,16 @@ def main() -> None:
         text = payload.get("text", "")
 
         # 1) 持久化幂等：已处理过（成功/失败都算）直接跳过，避免重放导致重复发飞书/重复进 DLQ
+        #    DB 查询异常时降级为「继续处理」，不让单条 DB 抖动杀死整个消费者。
         if message_id:
-            with SessionLocal() as s:
-                if command_already_processed(s, message_id):
-                    print(f"⏭️ 已处理过 message_id={message_id}，跳过（幂等）")
-                    consumer.commit()
-                    continue
+            try:
+                with SessionLocal() as s:
+                    if command_already_processed(s, message_id):
+                        print(f"⏭️ 已处理过 message_id={message_id}，跳过（幂等）")
+                        consumer.commit()
+                        continue
+            except Exception as db_err:
+                print(f"⚠️ 幂等查询失败 message_id={message_id}: {db_err}（降级为继续处理）")
 
         # 2) 毒消息：缺 chat_id 无法回复，直接进 DLQ
         if not chat_id:
@@ -246,21 +262,27 @@ def main() -> None:
         if ok:
             # 先持久化「已处理」，再提交 Kafka offset：
             # 崩溃窗口(发成功→提交前)极小，且重放时本表已存在会跳过，保证不重复发。
-            with SessionLocal() as s:
-                mark_command_processed(
-                    s, message_id, chat_id=chat_id, command=cmd, args=args, status="done"
-                )
-                s.commit()
+            try:
+                with SessionLocal() as s:
+                    mark_command_processed(
+                        s, message_id, chat_id=chat_id, command=cmd, args=args, status="done"
+                    )
+                    s.commit()
+            except Exception as db_err:
+                print(f"⚠️ 标记 processed 失败(不影响已回复) message_id={message_id}: {db_err}")
             consumer.commit()
             print(f"✅ 已回复 chat={chat_id} 命令={text[:40]!r}")
         else:
             # 标记失败 + 进 DLQ + 提交 offset（不再无限重投）
-            with SessionLocal() as s:
-                mark_command_processed(
-                    s, message_id, chat_id=chat_id, command=cmd, args=args,
-                    status="failed", error=last_err,
-                )
-                s.commit()
+            try:
+                with SessionLocal() as s:
+                    mark_command_processed(
+                        s, message_id, chat_id=chat_id, command=cmd, args=args,
+                        status="failed", error=last_err,
+                    )
+                    s.commit()
+            except Exception as db_err:
+                print(f"⚠️ 标记 processed(failed) 失败 message_id={message_id}: {db_err}")
             _to_dlq(message_id, payload, last_err or "unknown error")
             consumer.commit()
             print(f"❌ 命令处理失败(已进DLQ) chat={chat_id}: {last_err}")

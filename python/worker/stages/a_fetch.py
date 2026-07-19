@@ -10,6 +10,8 @@ import httpx
 from bs4 import BeautifulSoup
 from readability import Document
 
+from common.config import HTTP_TIMEOUT
+
 # 微信公众号文章正文容器 id；命中则直取，比通用 readability 更稳
 _WEIXIN_CONTENT_ID = "js_content"
 # 疑似被拦截/精简页时大量出现的 UI 噪声词，用于校验抽取是否成功
@@ -86,7 +88,7 @@ async def fetch(url: str) -> dict:
 
     for attempt in range(2):  # 第 1 次失败则重试 1 次
         try:
-            async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as http_client:
+            async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, follow_redirects=True) as http_client:
                 response = await http_client.get(url, headers=headers)
                 response.raise_for_status()
                 html_content = response.text

@@ -30,6 +30,7 @@ from common.config import (
     LARK_APP_SECRET,
     LARK_WIKI_SPACE_ID,
     LARK_WIKI_PARENT_NODE_TOKEN,
+    FEISHU_TIMEOUT_MS,
 )
 
 _lark_client = None
@@ -47,6 +48,7 @@ def _get_client():
             .app_id(LARK_APP_ID)
             .app_secret(LARK_APP_SECRET)
             .domain(lark.LARK_DOMAIN)
+            .timeout(FEISHU_TIMEOUT_MS)
             .build()
         )
     return _lark_client

@@ -11,7 +11,7 @@ import json
 import lark_oapi as lark
 from lark_oapi.api.im.v1 import CreateMessageRequest, CreateMessageRequestBody
 
-from common.config import LARK_APP_ID, LARK_APP_SECRET
+from common.config import LARK_APP_ID, LARK_APP_SECRET, FEISHU_TIMEOUT_MS
 
 _lark_client = None
 
@@ -27,6 +27,7 @@ def get_lark_client():
             .app_id(LARK_APP_ID)
             .app_secret(LARK_APP_SECRET)
             .domain(lark.LARK_DOMAIN)
+            .timeout(FEISHU_TIMEOUT_MS)
             .build()
         )
     return _lark_client

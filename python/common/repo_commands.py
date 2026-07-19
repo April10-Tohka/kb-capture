@@ -7,6 +7,29 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 
+def ensure_processed_commands(session: Session) -> None:
+    """启动时确保幂等表存在（防御：即使迁移 0005 未跑也不至于让 router 静默崩溃）。
+
+    使用 CREATE TABLE IF NOT EXISTS，幂等可重复调用；与 0005 迁移表结构保持一致。
+    """
+    session.execute(
+        text(
+            """
+            CREATE TABLE IF NOT EXISTS processed_commands (
+              message_id  text PRIMARY KEY,
+              chat_id     text,
+              command     text,
+              args        text,
+              status      text NOT NULL DEFAULT 'done',
+              error       text,
+              created_at  timestamptz NOT NULL DEFAULT now()
+            )
+            """
+        )
+    )
+    session.commit()
+
+
 def command_already_processed(session: Session, message_id: str) -> bool:
     """该 message_id 是否已处理过（无论成功/失败都算，避免重复发或重复进 DLQ）。"""
     row = session.execute(
