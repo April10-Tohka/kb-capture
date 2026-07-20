@@ -18,6 +18,8 @@ fi
 echo "using kafka-topics: $KAFKA_TOPICS_SH"
 
 BOOTSTRAP="kafka:9092"
+# 以下 topic 名必须与 Go go/internal/kafka/topics.go 与 Python python/common/topics.py 保持一致。
+# 若改 topic 名，三处需同步修改，否则生产/消费端会因找不到 topic 而失败。
 TOPICS="article.tasks article.tasks.process article.tasks.retry article.tasks.dlq article.sync notes.sync.dlq feishu.commands feishu.commands.dlq"
 
 for t in $TOPICS; do

@@ -3,6 +3,7 @@
 > 生成日期：2026-07-20。基于实读代码（非仅文档）。
 > 最近一次清理：删除了未使用的 `retry_scheduled` 状态与 Go `scheduler.go`（重试实际走 Kafka `article.tasks.retry` topic）。
 > Q3 闭环（2026-07-20）：新增 `worker_sync.py` 消费 `article.sync` 重推飞书/Obsidian，补 `notes.sync.dlq` topic 与 `sync_*_attempts` 列，达 5 次置 `dead`。补偿链路闭环。
+> 2026-07-20 补：Go `topics.go` 补齐 `article.tasks.process` / `feishu.commands.dlq` 常量（现 8 个齐全）；Python 新增 `common/topics.py` 统一常量，5 个 worker 改从它导入，魔法字符串已消除（topic 名三处——`topics.go` / `common/topics.py` / `init-topics.sh`——已加注释要求同步）。飞书重复文档问题记为 TODO（见 `docs/TODO.md`）。
 
 ## 1. 数据库表（5 张 + 4 枚举）
 
@@ -24,7 +25,7 @@
 
 `article.tasks` · `article.tasks.process` · `article.tasks.retry` · `article.tasks.dlq` · `article.sync` · `notes.sync.dlq` · `feishu.commands` · `feishu.commands.dlq`
 
-> Go 的 `topics.go` 定义了其中 6 个常量：`article.tasks` / `article.tasks.retry` / `article.tasks.dlq` / `article.sync` / `notes.sync.dlq` / `feishu.commands`（仍缺 `article.tasks.process` 与 `feishu.commands.dlq`，由 Python 直接写魔法字符串，存在漂移风险）。
+> Go 的 `topics.go` 已定义全部 8 个常量（2026-07-20 补齐 `article.tasks.process` 与 `feishu.commands.dlq`）；Python 侧统一从 `common/topics.py` 导入，业务代码无魔法字符串。topic 名三处定义——`go/internal/kafka/topics.go` / `python/common/topics.py` / `deploy/kafka/init-topics.sh`——已加注释要求同步修改，防止漂移。
 
 ## 3. Producer / Consumer 归属
 
@@ -76,7 +77,7 @@ Go 侧为纯生产者（仅启动期连通性 `ConsumeProbe`，非业务消费�
 ## 5. 已知不一致 / 待清理（历史遗留）
 
 1. ~~`topics.go` 注释过时：`TopicArticleRetry` 描述为 Postgres 调度式~~ → 已在 Q3 修正为「Kafka topic 路径」。
-2. `topics.go` 仍缺 `article.tasks.process` / `feishu.commands.dlq` 常量，存在魔法字符串漂移风险（Python 直接写字符串；若改需同步更新）。
+2. ~~`topics.go` 仍缺 `article.tasks.process` / `feishu.commands.dlq` 常量，存在魔法字符串漂移风险~~ → 2026-07-20 已修复（Go 补齐常量 + Python 新增 `common/topics.py` 统一导入 + `init-topics.sh` 加同步注释）。
 3. ~~`article.sync` 有生产者无消费者，补偿链路未闭环~~ → Q3 已闭环（`worker_sync.py` 消费 + `notes.sync.dlq` + 同步重试上限）。
 4. `retry_scheduled` 枚举值残留（因 PG 不支持直接 DROP 单个枚举值，保留为无害残留；如需彻底清理需重建类型迁移）。
 5. `notes.sync.dlq` 暂无消费者（按设计暂留人工 / AKHQ 查看；如需自动处置可后续加消费者）。

@@ -40,13 +40,12 @@ from common.repo_commands import (
     ensure_processed_commands,
 )
 from common.kafka_producer import publish
+from common.topics import FEISHU_COMMANDS, FEISHU_COMMANDS_DLQ
 
 # 注意：rag.retrieve(依赖 qdrant_client) 与 common.feishu_client(依赖 lark_oapi)
 # 为重量级依赖，刻意不在模块顶层导入，改为 handle() 内惰性导入，
 # 避免模块加载即同时拉起两类客户端（也便于测试时只加载轻量依赖）。
 
-TOPIC = "feishu.commands"
-DLQ_TOPIC = "feishu.commands.dlq"
 GROUP_ID = "feishu-router"
 _MAX_REPLY = 4000  # 飞书文本消息安全长度上限（留余量）
 _MAX_RETRIES = 3  # 瞬时错误最多重试次数
@@ -196,7 +195,7 @@ def _to_dlq(message_id, payload, error: str) -> None:
     """把处理失败的消息发布到 DLQ（失败不致命，仅记录）。"""
     try:
         publish(
-            DLQ_TOPIC,
+            FEISHU_COMMANDS_DLQ,
             message_id,
             {"original": payload, "error": error, "failed_at": time.time()},
         )
@@ -214,7 +213,7 @@ def main() -> None:
         print(f"⚠️ 无法确保 processed_commands 表: {e}（仍继续，消息级 DB 错误会被隔离）")
 
     consumer = KafkaConsumer(
-        TOPIC,
+        FEISHU_COMMANDS,
         bootstrap_servers=[KAFKA_BROKER],
         group_id=GROUP_ID,
         enable_auto_commit=False,
@@ -224,7 +223,7 @@ def main() -> None:
         key_deserializer=_StringDeserializer(),
         value_deserializer=_JsonDeserializer(),
     )
-    print(f"📥 飞书命令路由已启动 (broker={KAFKA_BROKER}, topic={TOPIC}, group={GROUP_ID})")
+    print(f"📥 飞书命令路由已启动 (broker={KAFKA_BROKER}, topic={FEISHU_COMMANDS}, group={GROUP_ID})")
     print("   等待 feishu.commands 消息... (Ctrl+C 退出)")
 
     for msg in consumer:

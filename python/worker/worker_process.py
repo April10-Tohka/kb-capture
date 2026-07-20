@@ -30,11 +30,9 @@ from common.config import KAFKA_BROKER, WORKER_CONCURRENCY, WORKER_PROCESS_TIMEO
 from common.db import SessionLocal
 from common.repo_tasks import get_task_by_url_hash, set_task_status, increment_retry_count
 from common.kafka_producer import publish
+from common.topics import ARTICLE_TASKS_PROCESS, ARTICLE_TASKS_RETRY, ARTICLE_TASKS_DLQ
 from worker.process import process, ProcessingError
 
-PROCESS_TOPIC = "article.tasks.process"
-RETRY_TOPIC = "article.tasks.retry"
-DLQ_TOPIC = "article.tasks.dlq"
 GROUP_ID = "article-workers"
 
 MAX_RETRIES = 5          # 失败累计达到该次数则进 DLQ（首跑 + 最多 4 次重试）
@@ -94,7 +92,7 @@ def _safe_publish(topic: str, key, value: dict) -> bool:
 
 
 def _safe_to_dlq(url_hash, payload, err: str) -> None:
-    _safe_publish(DLQ_TOPIC, url_hash, {"url_hash": url_hash, "payload": payload, "error": err})
+    _safe_publish(ARTICLE_TASKS_DLQ, url_hash, {"url_hash": url_hash, "payload": payload, "error": err})
 
 
 def _backoff_seconds(attempts: int) -> float:
@@ -124,7 +122,7 @@ def _on_failure(url_hash: str, payload: dict, retryable: bool, err: str) -> None
         retry_payload = dict(payload)
         retry_payload["retry_count"] = attempts
         retry_payload["retry_at"] = retry_at.isoformat()
-        ok = _safe_publish(RETRY_TOPIC, url_hash, retry_payload)
+        ok = _safe_publish(ARTICLE_TASKS_RETRY, url_hash, retry_payload)
         if ok:
             print(f"🔁 处理失败 key={url_hash} (第{attempts}/{MAX_RETRIES}次) → 进重试队列 "
                   f"retry_at={retry_at.isoformat()}")
@@ -168,7 +166,7 @@ def main() -> None:
     concurrency = max(1, int(WORKER_CONCURRENCY))
     process_timeout = float(WORKER_PROCESS_TIMEOUT)
     consumer = KafkaConsumer(
-        PROCESS_TOPIC,
+        ARTICLE_TASKS_PROCESS,
         bootstrap_servers=[KAFKA_BROKER],
         group_id=GROUP_ID,
         enable_auto_commit=False,
@@ -180,7 +178,7 @@ def main() -> None:
     executor = ThreadPoolExecutor(max_workers=concurrency)
     inflight = deque()  # (msg, future)，按入队顺序，保证连续提交
 
-    print(f"📥 处理 Worker 已启动 (broker={KAFKA_BROKER}, topic={PROCESS_TOPIC}, "
+    print(f"📥 处理 Worker 已启动 (broker={KAFKA_BROKER}, topic={ARTICLE_TASKS_PROCESS}, "
           f"group={GROUP_ID}, concurrency={concurrency}, process_timeout={process_timeout}s)")
     print("   并发处理 article.tasks.process（Ctrl+C 退出）")
 

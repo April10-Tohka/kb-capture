@@ -39,11 +39,10 @@ from common.repo_notes import (
     increment_sync_obsidian_attempt,
 )
 from common.kafka_producer import publish
+from common.topics import ARTICLE_SYNC, NOTES_SYNC_DLQ
 from worker.stages.d_push_feishu import push_to_feishu
 from worker.stages.e_write_obsidian import write_obsidian
 
-SYNC_TOPIC = "article.sync"
-SYNC_DLQ_TOPIC = "notes.sync.dlq"
 GROUP_ID = "article-sync"
 MAX_SYNC_ATTEMPTS = 5
 
@@ -78,10 +77,10 @@ def _to_sync_dlq(note_id: str, target: str, err: str, attempts: int) -> None:
         "ts": datetime.now(timezone.utc).isoformat(),
     }
     try:
-        publish(SYNC_DLQ_TOPIC, note_id, payload)
+        publish(NOTES_SYNC_DLQ, note_id, payload)
     except Exception as e:
         # DLQ 自身写失败不应阻塞主流程，仅告警
-        print(f"⚠️ 写 {SYNC_DLQ_TOPIC} 失败 note={note_id} target={target}: {e}")
+        print(f"⚠️ 写 {NOTES_SYNC_DLQ} 失败 note={note_id} target={target}: {e}")
 
 
 def _resync_feishu(session, note: dict) -> None:
@@ -100,7 +99,7 @@ def _resync_feishu(session, note: dict) -> None:
             update_sync_by_note_id(session, note_id, sync_feishu_status="dead")
             session.commit()
             _to_sync_dlq(note_id, "feishu", str(e), attempts)
-            print(f"💀 重推飞书达上限 note={note_id} attempts={attempts} → dead + 进 {SYNC_DLQ_TOPIC}")
+            print(f"💀 重推飞书达上限 note={note_id} attempts={attempts} → dead + 进 {NOTES_SYNC_DLQ}")
         else:
             update_sync_by_note_id(session, note_id, sync_feishu_status="failed")
             session.commit()
@@ -122,7 +121,7 @@ def _resync_obsidian(session, note: dict) -> None:
             update_sync_by_note_id(session, note_id, sync_obsidian_status="dead")
             session.commit()
             _to_sync_dlq(note_id, "obsidian", str(e), attempts)
-            print(f"💀 重推 Obsidian 达上限 note={note_id} attempts={attempts} → dead + 进 {SYNC_DLQ_TOPIC}")
+            print(f"💀 重推 Obsidian 达上限 note={note_id} attempts={attempts} → dead + 进 {NOTES_SYNC_DLQ}")
         else:
             update_sync_by_note_id(session, note_id, sync_obsidian_status="failed")
             session.commit()
@@ -153,7 +152,7 @@ def _handle(event: dict) -> None:
 
 def main() -> None:
     consumer = KafkaConsumer(
-        SYNC_TOPIC,
+        ARTICLE_SYNC,
         bootstrap_servers=[KAFKA_BROKER],
         group_id=GROUP_ID,
         enable_auto_commit=False,
@@ -163,8 +162,8 @@ def main() -> None:
         consumer_timeout_ms=1000,
         max_poll_records=1,
     )
-    print(f"📥 同步补偿 Worker 已启动 (broker={KAFKA_BROKER}, topic={SYNC_TOPIC}, group={GROUP_ID})")
-    print(f"   按 SyncEvent 重推飞书/Obsidian；达 {MAX_SYNC_ATTEMPTS} 次置 dead 并进 {SYNC_DLQ_TOPIC}（Ctrl+C 退出）")
+    print(f"📥 同步补偿 Worker 已启动 (broker={KAFKA_BROKER}, topic={ARTICLE_SYNC}, group={GROUP_ID})")
+    print(f"   按 SyncEvent 重推飞书/Obsidian；达 {MAX_SYNC_ATTEMPTS} 次置 dead 并进 {NOTES_SYNC_DLQ}（Ctrl+C 退出）")
 
     try:
         while True:

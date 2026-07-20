@@ -25,9 +25,8 @@ from kafka.serializer import Deserializer
 
 from common.config import KAFKA_BROKER
 from common.kafka_producer import publish
+from common.topics import ARTICLE_TASKS, ARTICLE_TASKS_PROCESS
 
-ARTICLE_TOPIC = "article.tasks"
-PROCESS_TOPIC = "article.tasks.process"
 GROUP_ID = "article-porters"
 
 
@@ -49,7 +48,7 @@ def _decode_key(key):
 
 def main() -> None:
     consumer = KafkaConsumer(
-        ARTICLE_TOPIC,
+        ARTICLE_TASKS,
         bootstrap_servers=[KAFKA_BROKER],
         group_id=GROUP_ID,
         enable_auto_commit=False,
@@ -60,7 +59,7 @@ def main() -> None:
         # 拉取超时：控制 poll 阻塞，使 Ctrl+C 能及时响应
         consumer_timeout_ms=1000,
     )
-    print(f"📥 搬运工已启动 (broker={KAFKA_BROKER}, {ARTICLE_TOPIC} → {PROCESS_TOPIC}, group={GROUP_ID})")
+    print(f"📥 搬运工已启动 (broker={KAFKA_BROKER}, {ARTICLE_TASKS} → {ARTICLE_TASKS_PROCESS}, group={GROUP_ID})")
     print("   把 article.tasks 极速转发到 article.tasks.process（Ctrl+C 退出）")
 
     try:
@@ -77,7 +76,7 @@ def main() -> None:
                         continue
                     try:
                         # 极速转发：publish 内部 send().get(timeout) 阻塞等发送成功
-                        publish(PROCESS_TOPIC, key, msg.value)
+                        publish(ARTICLE_TASKS_PROCESS, key, msg.value)
                         # 转发成功才提交，确保 at-least-once（崩溃则重投转发）
                         consumer.commit()
                     except Exception as e:

@@ -31,9 +31,8 @@ from kafka.serializer import Deserializer
 
 from common.config import KAFKA_BROKER
 from common.kafka_producer import publish
+from common.topics import ARTICLE_TASKS_RETRY, ARTICLE_TASKS_PROCESS
 
-RETRY_TOPIC = "article.tasks.retry"
-PROCESS_TOPIC = "article.tasks.process"
 GROUP_ID = "article-retry"
 
 # 睡眠上限（秒）：长退避时最多每次睡这么久，再重新入队循环，避免一条消息占满进程
@@ -79,7 +78,7 @@ def _commit_one(consumer, msg) -> None:
 
 def main() -> None:
     consumer = KafkaConsumer(
-        RETRY_TOPIC,
+        ARTICLE_TASKS_RETRY,
         bootstrap_servers=[KAFKA_BROKER],
         group_id=GROUP_ID,
         enable_auto_commit=False,
@@ -90,7 +89,7 @@ def main() -> None:
         # 一次只处理一条，便于逐条提交 offset + 节流睡眠
         max_poll_records=1,
     )
-    print(f"📥 延迟重试 Worker 已启动 (broker={KAFKA_BROKER}, topic={RETRY_TOPIC}, group={GROUP_ID})")
+    print(f"📥 延迟重试 Worker 已启动 (broker={KAFKA_BROKER}, topic={ARTICLE_TASKS_RETRY}, group={GROUP_ID})")
     print("   未到期则原样重投 retry topic 并睡眠节流，到期则发回 process topic 重试（Ctrl+C 退出）")
 
     try:
@@ -111,16 +110,16 @@ def main() -> None:
 
                     if now < retry_at:
                         # 未到期：原样发回 retry topic（保留 retry_count），提交 offset，睡眠节流
-                        publish(RETRY_TOPIC, key, payload)
+                        publish(ARTICLE_TASKS_RETRY, key, payload)
                         _commit_one(consumer, msg)
                         remaining = (retry_at - now).total_seconds()
                         if remaining > 0.1:
                             time.sleep(min(remaining, _MAX_SLEEP_SECONDS))
                     else:
                         # 已到期：发回 process topic 重新处理，提交 offset
-                        publish(PROCESS_TOPIC, key, _strip_retry_at(payload))
+                        publish(ARTICLE_TASKS_PROCESS, key, _strip_retry_at(payload))
                         _commit_one(consumer, msg)
-                        print(f"🔄 重试到期 key={key} → 发回 {PROCESS_TOPIC}")
+                        print(f"🔄 重试到期 key={key} → 发回 {ARTICLE_TASKS_PROCESS}")
     except KeyboardInterrupt:
         print("\n👋 收到中断，退出重试 Worker。")
     finally:
