@@ -9,8 +9,6 @@
     ARTICLE_TASKS_DLQ     <-> TopicArticleDLQ
     ARTICLE_SYNC          <-> TopicArticleSync
     NOTES_SYNC_DLQ        <-> TopicNotesSyncDLQ
-    FEISHU_COMMANDS       <-> TopicFeishuCommands
-    FEISHU_COMMANDS_DLQ   <-> TopicFeishuCommandsDLQ
 """
 from typing import Final
 
@@ -20,5 +18,3 @@ ARTICLE_TASKS_RETRY: Final[str] = "article.tasks.retry"
 ARTICLE_TASKS_DLQ: Final[str] = "article.tasks.dlq"
 ARTICLE_SYNC: Final[str] = "article.sync"
 NOTES_SYNC_DLQ: Final[str] = "notes.sync.dlq"
-FEISHU_COMMANDS: Final[str] = "feishu.commands"
-FEISHU_COMMANDS_DLQ: Final[str] = "feishu.commands.dlq"

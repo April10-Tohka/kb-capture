@@ -131,6 +131,13 @@ func (c *Client) onMessageReceive(ctx context.Context, event *larkim.P2MessageRe
 		text = tc.Text
 	}
 
+	// 群内 @机器人 即视为 RAG 提问入口（本期仅占位，处理逻辑后续实现）
+	if isBotMentioned(msg) {
+		slog.Info("[TODO] @bot RAG query received (处理逻辑待实现)",
+			"message_id", messageID, "chat_id", chatID, "text", text)
+		return nil
+	}
+
 	urls := ExtractURLs(text)
 	m := Message{
 		MessageID:   messageID,
@@ -142,4 +149,18 @@ func (c *Client) onMessageReceive(ctx context.Context, event *larkim.P2MessageRe
 		RawContent:  content,
 	}
 	return c.handler(ctx, m)
+}
+
+// isBotMentioned 判定消息是否 @了本机器人（飞书群 @机器人 = RAG 提问入口）。
+// SDK 字段：larkim.Message.Mentions []*MentionEvent，MentionEvent.MentionedType *string（"bot" 表示 @机器人）。
+func isBotMentioned(msg *larkim.Message) bool {
+	if msg == nil || len(msg.Mentions) == 0 {
+		return false
+	}
+	for _, m := range msg.Mentions {
+		if m != nil && m.MentionedType != nil && *m.MentionedType == "bot" {
+			return true
+		}
+	}
+	return false
 }

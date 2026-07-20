@@ -59,9 +59,6 @@ func main() {
 	defer relayProducer.Close()
 	syncProducer := kafkaclient.NewProducer(cfg.KafkaBrokers, kafkaclient.TopicArticleSync)
 	defer syncProducer.Close()
-	// Phase 8: 飞书命令转发（Go 仅做传输，Python 侧 feishu.commands 消费者解析+回复发飞书）
-	commandProducer := kafkaclient.NewProducer(cfg.KafkaBrokers, kafkaclient.TopicFeishuCommands)
-	defer commandProducer.Close()
 
 	// 3) Kafka 往返自测
 	if err := kafkaSelfTest(ctx, relayProducer, cfg.KafkaBrokers); err != nil {
@@ -83,25 +80,6 @@ func main() {
 	if cfg.LarkAppID != "" && cfg.LarkAppSecret != "" {
 		// feishuHandler 作为闭包, 捕获 ingestSvc。
 		feishuHandler := func(ctx context.Context, msg feishu.Message) error {
-			// Phase 8: 命令优先 —— 命令消息转发到 feishu.commands, 不再走 URL 摄取
-			if feishu.IsCommand(msg.Text) {
-				payload, err := json.Marshal(map[string]string{
-					"chat_id":    msg.ChatID,
-					"chat_type":  msg.ChatType,
-					"message_id": msg.MessageID,
-					"text":       msg.Text,
-				})
-				if err != nil {
-					slog.Error("marshal command payload failed", "err", err)
-					return nil
-				}
-				if err := commandProducer.Publish(ctx, msg.MessageID, payload); err != nil {
-					slog.Error("forward feishu command failed", "err", err)
-				} else {
-					slog.Info("feishu command forwarded", "chat_id", msg.ChatID, "text", msg.Text)
-				}
-				return nil
-			}
 			if len(msg.URLs) == 0 {
 				slog.Info("feishu message without url", "chat_id", msg.ChatID, "msg_id", msg.MessageID, "type", msg.MessageType)
 				return nil

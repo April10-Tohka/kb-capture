@@ -11,6 +11,3 @@ python-dotenv>=1.0
 lark-oapi>=1.2
 # Phase 7 RAG 向量化：Qdrant 客户端（向量库容器已在 docker-compose）
 qdrant-client>=1.9
-# Phase 8 检索 HTTP 服务（FastAPI）
-fastapi>=0.110
-uvicorn>=0.29

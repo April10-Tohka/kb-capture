@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 # 激活 venv 并启动 Python 进程：
-#   - api/server.py            检索 HTTP 服务（:8000）                 [API]
-#   - worker/feishu_router.py  飞书命令路由（消费 feishu.commands）    [ROUTER]
 #   - worker/consumer.py       搬运工：article.tasks → article.tasks.process（极速转发） [PORTER]
 #   - worker/worker_process.py 处理 Worker：并发消费 article.tasks.process（含重试/DLQ）[WORKER]
 #   - worker/worker_retry.py   延迟重试层：article.tasks.retry 的时间戳退避循环      [RETRY]
@@ -46,14 +44,10 @@ cleanup() {
     [ -n "${pid:-}" ] && kill "$pid" 2>/dev/null || true
   done
   wait 2>/dev/null || true
-  echo "==> 已全部退出（日志见 $LOG_DIR/{API,ROUTER,PORTER,WORKER,RETRY,SYNC}.log）"
+  echo "==> 已全部退出（日志见 $LOG_DIR/{PORTER,WORKER,RETRY,SYNC}.log）"
 }
 trap cleanup INT TERM
 
-echo "==> 启动 api/server.py             [API]    (日志: $LOG_DIR/API.log)"
-run_with_prefix API python api/server.py
-echo "==> 启动 worker/feishu_router.py   [ROUTER] (日志: $LOG_DIR/ROUTER.log)"
-run_with_prefix ROUTER python worker/feishu_router.py
 echo "==> 启动 worker/consumer.py(搬运工) [PORTER] (日志: $LOG_DIR/PORTER.log)"
 run_with_prefix PORTER python worker/consumer.py
 echo "==> 启动 worker/worker_process.py  [WORKER] (日志: $LOG_DIR/WORKER.log)"
@@ -63,5 +57,5 @@ run_with_prefix RETRY python worker/worker_retry.py
 echo "==> 启动 worker/worker_sync.py     [SYNC]  (日志: $LOG_DIR/SYNC.log)"
 run_with_prefix SYNC python worker/worker_sync.py
 
-echo "==> 六个 Python 进程已启动（Ctrl+C 退出全部）"
+echo "==> 四个 Python 进程已启动（Ctrl+C 退出全部）"
 wait

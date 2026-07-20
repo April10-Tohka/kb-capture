@@ -6,6 +6,31 @@
 
 ---
 
+## [pending] @机器人 RAG 处理：实现真正的问题检索与回答
+
+**提出时间**：2026-07-20（RAG 入口收敛为「飞书群 @机器人」时确认）
+
+**问题**
+RAG 唯一提问入口已收敛为「飞书群 @机器人 + 问题」。当前 Go `client.go` 的 `onMessageReceive` 仅判定 `@机器人` 后打印 `[TODO] @bot RAG query received` 并 `return nil`，**尚未真正触发 RAG**。
+
+**期望改进**
+1. 在 @机器人 分支：清洗文本里的 `@_user_1` 提及占位符得到真实问题；
+2. 新建 topic（建议 `feishu.rag`）→ 新 Python worker 消费 → 调 `rag.retrieve.ask()` 检索 + 合成答案；
+3. 用 `common/feishu_client.py` 的 `send_text(chat_id, answer)` 把答案（带引用）回发飞书群。
+
+**关联文件**
+- `go/internal/feishu/client.go`（`onMessageReceive` 的 @机器人 分支，目前为 TODO 占位）
+- `python/rag/retrieve.py`（`ask()` / `retrieve()` 检索与合成核心，已就绪可复用）
+- `python/common/feishu_client.py`（`send_text` 回发）
+- `go/internal/kafka/topics.go` / `python/common/topics.py`（待加 `feishu.rag` 常量）
+
+**建议验收标准**
+- 飞书群 @机器人 发问题 → 控制台无 `[TODO]` 日志、出现真实 RAG 检索日志；
+- 答案（含引用来源）回发到同一飞书群；
+- 普通不含 URL 的非 @消息仍走原 URL 摄取逻辑，互不干扰。
+
+---
+
 ## [pending] 飞书笔记同步幂等：避免重推产生重复文档
 
 **提出时间**：2026-07-20（Q3 实现 `article.sync` 补偿链路时确认的设计限制）
