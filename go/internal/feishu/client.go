@@ -152,8 +152,9 @@ func (c *Client) onMessageReceive(ctx context.Context, event *larkim.P2MessageRe
 }
 
 // isBotMentioned 判定消息是否 @了本机器人（飞书群 @机器人 = RAG 提问入口）。
-// SDK 字段：larkim.Message.Mentions []*MentionEvent，MentionEvent.MentionedType *string（"bot" 表示 @机器人）。
-func isBotMentioned(msg *larkim.Message) bool {
+// 注意：回调里的是 *larkim.EventMessage（不是 *larkim.Message），二者类型不同；
+// EventMessage.Mentions []*MentionEvent，MentionEvent.MentionedType *string（"bot" 表示 @机器人）。
+func isBotMentioned(msg *larkim.EventMessage) bool {
 	if msg == nil || len(msg.Mentions) == 0 {
 		return false
 	}
