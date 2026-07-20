@@ -149,7 +149,6 @@ const (
 	TaskStatusDone           TaskStatus = "done"
 	TaskStatusFailed         TaskStatus = "failed"
 	TaskStatusDead           TaskStatus = "dead"
-	TaskStatusRetryScheduled TaskStatus = "retry_scheduled"
 )
 
 func (e *TaskStatus) Scan(src interface{}) error {

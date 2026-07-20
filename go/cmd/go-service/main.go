@@ -2,7 +2,6 @@
 //
 // Phase 4: 在 Phase 3(校验 + 去重 + Outbox 双写) 之上, 加入三个后台循环:
 //   - relay:       扫 outbox(pending) -> 投递 Kafka -> 标 sent
-//   - scheduler:   扫 tasks(retry_scheduled 且到期) -> 写新 outbox + 翻 pending(Postgres 调度式重试)
 //   - compensate:  扫 notes(sync_*_status='failed') -> 发 article.sync -> 翻 failed->pending(补偿重推)
 //
 // 职责边界: Go 绝不写飞书 Wiki / Obsidian —— 写那是 Python 的活; Go 只发事件。
@@ -29,7 +28,6 @@ import (
 	"kb-capture/internal/ingest"
 	kafkaclient "kb-capture/internal/kafka"
 	"kb-capture/internal/relay"
-	"kb-capture/internal/scheduler"
 )
 
 func main() {
@@ -78,10 +76,8 @@ func main() {
 	// 5) Phase 4 三个后台循环
 	relaySvc := relay.New(pool, relayProducer, cfg.BatchSize, time.Duration(cfg.RelayIntervalSec)*time.Second)
 	compSvc := compensate.New(pool, syncProducer, cfg.BatchSize, time.Duration(cfg.CompensateIntervalSec)*time.Second)
-	schedSvc := scheduler.New(pool, cfg.BatchSize, time.Duration(cfg.SchedulerIntervalSec)*time.Second)
 	go relaySvc.Run(ctx)
 	go compSvc.Run(ctx)
-	go schedSvc.Run(ctx)
 
 	// 6) 飞书 WS 长连接(收事件 + 抽取 URL)
 	if cfg.LarkAppID != "" && cfg.LarkAppSecret != "" {

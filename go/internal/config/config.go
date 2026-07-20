@@ -33,7 +33,6 @@ type Config struct {
 	// Phase 4 后台轮询参数(秒)
 	RelayIntervalSec    int // relay 扫 outbox 的间隔, 默认 2
 	CompensateIntervalSec int // 补偿扫描 sync 失败的间隔, 默认 30
-	SchedulerIntervalSec  int // 重试调度扫 retry_scheduled 的间隔, 默认 10
 	BatchSize           int // 每次轮询处理上限, 默认 200
 }
 
@@ -69,7 +68,6 @@ func Load() (*Config, error) {
 
 		RelayIntervalSec:     atoiDefault(get("RELAY_INTERVAL_SEC", "2"), 2),
 		CompensateIntervalSec: atoiDefault(get("COMPENSATE_INTERVAL_SEC", "30"), 30),
-		SchedulerIntervalSec:  atoiDefault(get("SCHEDULER_INTERVAL_SEC", "10"), 10),
 		BatchSize:            atoiDefault(get("BATCH_SIZE", "200"), 200),
 	}
 	return cfg, nil
