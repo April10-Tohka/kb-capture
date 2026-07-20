@@ -5,6 +5,7 @@
 #   - worker/consumer.py       搬运工：article.tasks → article.tasks.process（极速转发） [PORTER]
 #   - worker/worker_process.py 处理 Worker：并发消费 article.tasks.process（含重试/DLQ）[WORKER]
 #   - worker/worker_retry.py   延迟重试层：article.tasks.retry 的时间戳退避循环      [RETRY]
+#   - worker/worker_sync.py    同步补偿消费者：消费 article.sync 重推飞书/Obsidian      [SYNC]
 # 每个进程输出自动加前缀（sed 实现，不改源码），并 tee 到 .logs/<PREFIX>.log 便于排查。
 # 用法（终端 3）：bash ~/kb-capture/scripts/start_python.sh
 # 前台运行 + Ctrl+C 一次性退出全部进程。
@@ -45,7 +46,7 @@ cleanup() {
     [ -n "${pid:-}" ] && kill "$pid" 2>/dev/null || true
   done
   wait 2>/dev/null || true
-  echo "==> 已全部退出（日志见 $LOG_DIR/{API,ROUTER,PORTER,WORKER,RETRY}.log）"
+  echo "==> 已全部退出（日志见 $LOG_DIR/{API,ROUTER,PORTER,WORKER,RETRY,SYNC}.log）"
 }
 trap cleanup INT TERM
 
@@ -59,6 +60,8 @@ echo "==> 启动 worker/worker_process.py  [WORKER] (日志: $LOG_DIR/WORKER.log
 run_with_prefix WORKER python worker/worker_process.py
 echo "==> 启动 worker/worker_retry.py    [RETRY]  (日志: $LOG_DIR/RETRY.log)"
 run_with_prefix RETRY python worker/worker_retry.py
+echo "==> 启动 worker/worker_sync.py     [SYNC]  (日志: $LOG_DIR/SYNC.log)"
+run_with_prefix SYNC python worker/worker_sync.py
 
-echo "==> 五个 Python 进程已启动（Ctrl+C 退出全部）"
+echo "==> 六个 Python 进程已启动（Ctrl+C 退出全部）"
 wait

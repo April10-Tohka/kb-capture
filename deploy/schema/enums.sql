@@ -3,6 +3,6 @@
 -- 故在此显式声明, 使 repo 生成的枚举列为强类型(如 TaskStatus)而非 interface{}。
 
 CREATE TYPE task_status AS ENUM ('pending','processing','done','failed','dead','retry_scheduled');
-CREATE TYPE sync_status AS ENUM ('pending','success','failed');
+CREATE TYPE sync_status AS ENUM ('pending','success','failed','dead');
 CREATE TYPE rag_status AS ENUM ('pending','success','failed');
 CREATE TYPE outbox_status AS ENUM ('pending','sent');

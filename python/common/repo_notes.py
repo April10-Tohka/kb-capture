@@ -111,6 +111,90 @@ def update_sync(
     )
 
 
+def get_note_by_id(session: Session, note_id) -> dict | None:
+    """按 notes.id 取一篇笔记的同步重推原料（worker_sync 用）。
+
+    返回 notes.id / title / markdown / tags / source_url / 两同步状态 / 两尝试次数。
+    """
+    row = session.execute(
+        text(
+            "SELECT id, title, markdown, tags, source_url, "
+            "sync_feishu_status, sync_obsidian_status, "
+            "sync_feishu_attempts, sync_obsidian_attempts "
+            "FROM notes WHERE id = :nid"
+        ),
+        {"nid": note_id},
+    ).first()
+    if row is None:
+        return None
+    return {
+        "id": row[0],
+        "title": row[1],
+        "markdown": row[2] or "",
+        "tags": row[3] or [],
+        "source_url": row[4] or "",
+        "sync_feishu_status": row[5],
+        "sync_obsidian_status": row[6],
+        "sync_feishu_attempts": row[7] or 0,
+        "sync_obsidian_attempts": row[8] or 0,
+    }
+
+
+def update_sync_by_note_id(
+    session: Session,
+    note_id,
+    *,
+    feishu_url: str | None = None,
+    obsidian_path: str | None = None,
+    sync_feishu_status: str | None = None,
+    sync_obsidian_status: str | None = None,
+) -> None:
+    """回写 notes 的飞书/Obsidian 同步结果，按 notes.id 定位（worker_sync 用）。仅更新传入字段。"""
+    sets, params = [], {"note_id": note_id}
+    if feishu_url is not None:
+        sets.append("feishu_url = :feishu_url")
+        params["feishu_url"] = feishu_url
+    if obsidian_path is not None:
+        sets.append("obsidian_path = :obsidian_path")
+        params["obsidian_path"] = obsidian_path
+    if sync_feishu_status is not None:
+        sets.append("sync_feishu_status = :sync_feishu_status")
+        params["sync_feishu_status"] = sync_feishu_status
+    if sync_obsidian_status is not None:
+        sets.append("sync_obsidian_status = :sync_obsidian_status")
+        params["sync_obsidian_status"] = sync_obsidian_status
+    if not sets:
+        return
+    session.execute(
+        text(f"UPDATE notes SET {', '.join(sets)} WHERE id = :note_id"),
+        params,
+    )
+
+
+def increment_sync_feishu_attempt(session: Session, note_id) -> int:
+    """sync_feishu_attempts += 1 并返回新值（worker_sync 失败计数用）。"""
+    row = session.execute(
+        text(
+            "UPDATE notes SET sync_feishu_attempts = sync_feishu_attempts + 1 "
+            "WHERE id = :nid RETURNING sync_feishu_attempts"
+        ),
+        {"nid": note_id},
+    ).first()
+    return row[0] if row else 0
+
+
+def increment_sync_obsidian_attempt(session: Session, note_id) -> int:
+    """sync_obsidian_attempts += 1 并返回新值（worker_sync 失败计数用）。"""
+    row = session.execute(
+        text(
+            "UPDATE notes SET sync_obsidian_attempts = sync_obsidian_attempts + 1 "
+            "WHERE id = :nid RETURNING sync_obsidian_attempts"
+        ),
+        {"nid": note_id},
+    ).first()
+    return row[0] if row else 0
+
+
 def get_note_for_rag(session: Session, task_id) -> dict | None:
     """取一篇笔记的切片原料（Phase 7 用）：markdown / qa / ai_summary / 标题 / 标签 / 链接。
 

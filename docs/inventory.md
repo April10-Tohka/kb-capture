@@ -2,28 +2,29 @@
 
 > 生成日期：2026-07-20。基于实读代码（非仅文档）。
 > 最近一次清理：删除了未使用的 `retry_scheduled` 状态与 Go `scheduler.go`（重试实际走 Kafka `article.tasks.retry` topic）。
+> Q3 闭环（2026-07-20）：新增 `worker_sync.py` 消费 `article.sync` 重推飞书/Obsidian，补 `notes.sync.dlq` topic 与 `sync_*_attempts` 列，达 5 次置 `dead`。补偿链路闭环。
 
 ## 1. 数据库表（5 张 + 4 枚举）
 
 | 表 | 用途 | 关键列 | 迁移 |
 |---|---|---|---|
 | `tasks` | 摄取队列 + 生命周期账本（本地消息表） | `url_hash`(唯一), `status`, `retry_count`, `payload jsonb`, `next_attempt_at` | `0001` |
-| `notes` | 规范笔记（**PG 权威源**） | `task_id`(唯一FK→tasks), `markdown`, `tags[]`, `feishu_url`, `obsidian_path`, `sync_feishu_status`/`sync_obsidian_status`, `rag_status`, `updated_at`(`0002`) | `0001`+`0002` |
+| `notes` | 规范笔记（**PG 权威源**） | `task_id`(唯一FK→tasks), `markdown`, `tags[]`, `feishu_url`, `obsidian_path`, `sync_feishu_status`/`sync_obsidian_status`, `sync_feishu_attempts`/`sync_obsidian_attempts`(`0006`), `rag_status`, `updated_at`(`0002`) | `0001`+`0002`+`0006` |
 | `chunks` | RAG 切片（向量在 Qdrant，本表存文本分块 + `qdrant_id` 引用） | `note_id`(FK cascade), `chunk_index`, `content`, `qdrant_id`(`0003` 由 `milvus_id` 改名), `chunk_type`/`heading`(`0004`) | `0001`+`0003`+`0004` |
 | `outbox` | Transactional Outbox（与 tasks 同事务写，relay 投递） | `topic`, `key`(=url_hash), `payload jsonb`, `status`(pending/sent) | `0001` |
 | `processed_commands` | 飞书命令幂等去重账本 | `message_id`(PK), `chat_id`, `command`, `args`, `status`, `error`, `replied_at` | `0005_processed_commands` |
 
 枚举（`0001` 用 `DO $$` 块创建，因 PG 不支持 `CREATE TYPE IF NOT EXISTS`；`schema/enums.sql` 仅镜像给 sqlc 解析，不进 migrate）：
 - `task_status`：`pending` / `processing` / `done` / `failed` / `dead`（原含 `retry_scheduled`，已随 scheduler 删除而弃用，枚举值保留为无害残留）
-- `sync_status`：`pending` / `synced` / `failed`
+- `sync_status`：`pending` / `success` / `failed` / `dead`（`dead` 由 `0006` 加入：同步重试达上限）
 - `rag_status`：`pending` / `done` / `failed`
 - `outbox_status`：`pending` / `sent`
 
-## 2. Kafka Topic（init-topics.sh 创建 7 个，partitions=3, rf=1）
+## 2. Kafka Topic（init-topics.sh 创建 8 个，partitions=3, rf=1）
 
-`article.tasks` · `article.tasks.process` · `article.tasks.retry` · `article.tasks.dlq` · `article.sync` · `feishu.commands` · `feishu.commands.dlq`
+`article.tasks` · `article.tasks.process` · `article.tasks.retry` · `article.tasks.dlq` · `article.sync` · `notes.sync.dlq` · `feishu.commands` · `feishu.commands.dlq`
 
-> Go 的 `topics.go` 定义了其中 5 个常量：`article.tasks` / `article.tasks.retry` / `article.tasks.dlq` / `article.sync` / `feishu.commands`（缺 `article.tasks.process` 与 `feishu.commands.dlq`，由 Python 直接写魔法字符串，存在漂移风险）。
+> Go 的 `topics.go` 定义了其中 6 个常量：`article.tasks` / `article.tasks.retry` / `article.tasks.dlq` / `article.sync` / `notes.sync.dlq` / `feishu.commands`（仍缺 `article.tasks.process` 与 `feishu.commands.dlq`，由 Python 直接写魔法字符串，存在漂移风险）。
 
 ## 3. Producer / Consumer 归属
 
@@ -33,7 +34,8 @@
 | `article.tasks.process` | Porter；Retry（retry_at 到期时） | Worker `worker_process.py`（组 `article-workers`） | 真正干活的 topic（A→B→C→D→E→F 并发） |
 | `article.tasks.retry` | Worker（失败）；Retry（未到期原样重投） | Retry `worker_retry.py`（组 `article-retry`） | 延迟重试缓冲（retry_at 时间戳法） |
 | `article.tasks.dlq` | Worker（达上限 / 毒消息） | 无（人工 / AKHQ 查看） | 文章死信 |
-| `article.sync` | Go `compensate` | 无（**预留，目前空转**） | 派生输出补偿事件 |
+| `article.sync` | Go `compensate` | Sync `worker_sync.py`（组 `article-sync`） | 派生输出补偿事件（重推飞书/Obsidian，闭环） |
+| `notes.sync.dlq` | Sync `worker_sync.py`（同步达上限） | 无（人工 / AKHQ 查看） | 同步死信（飞书/Obsidian 重试耗尽） |
 | `feishu.commands` | Go `commandProducer` | Router `feishu_router.py`（组 `feishu-router`） | 飞书命令（/ask 等） |
 | `feishu.commands.dlq` | Router（失败） | 无（人工 / AKHQ） | 命令死信 |
 
@@ -57,7 +59,10 @@ Go 侧为纯生产者（仅启动期连通性 `ConsumeProbe`，非业务消费�
 - Python `process.py` 幂等跳过：`note_exists_for_task` 已存在时跳过 A/B，仅按 `sync_*_status` / `rag_status` 对未成功的派生输出补推（backfill）。
 - Python D/E/F（经 `repo_notes`）：`update_sync` 回写 `feishu_url`/`obsidian_path` + `sync_feishu_status`/`sync_obsidian_status`；`set_rag_status` 回写 `rag_status`。各自独立短事务，失败只置 `failed`，不影响已落库笔记。
 - Python `feishu_router.list_notes`：`SELECT ... ORDER BY created_at DESC` 供 `/notes` 命令展示。
-- Go `compensate`：`ListSyncFailedNotes` 扫 `sync_*='failed'` → 发 `article.sync` → `ResetFailedSync` 翻回 `pending`。`article.sync` 目前无消费者，链路未闭环。
+- Go `compensate`：`ListSyncFailedNotes` 扫 `sync_*='failed'` → 发 `article.sync`（payload=`SyncEvent{note_id,re_sync_feishu,re_sync_obsidian}`，key=note_id）→ `ResetFailedSync` 翻回 `pending`。
+- Python `worker_sync.py`（Q3 新增，消费 `article.sync`，组 `article-sync`）：按 `SyncEvent` 调 `repo_notes.get_note_by_id` 取回笔记，复用 Stage D/E（`push_to_feishu` / `write_obsidian`）重推；成功回写 `sync_*_status='success'`，失败 `increment_sync_*_attempt` + 回写 `failed`。**补偿链路由此闭环**。
+- 同步重试上限（防「总是失败」的 note 无限循环）：每次重推失败 `sync_*_attempts += 1`；达 5 次仍失败 → 置 `sync_*_status='dead'` 并 `publish` 到 `notes.sync.dlq`（该 topic 暂无消费者，人工 / AKHQ 查看）。`compensate` 只扫 `failed`，故 `dead` 不再被重投，循环终止。
+- 提交语义对齐 `worker_retry`：逐条 `commit` offset（TopicPartition + OffsetAndMetadata），sleep 仅节流；意外错误（毒消息）进 `notes.sync.dlq` 并跳过，避免阻塞 topic。
 
 ### chunks（RAG 切片）
 - Python `f_rag` / `repo_notes.replace_chunks`：每篇笔记切片时**整篇重建**——先 `DELETE WHERE note_id=?`，再逐块 `INSERT`（`chunk_index`, `chunk_type`, `heading`, `content`, `qdrant_id`）。`qdrant_id` 唯一索引防并发重复行。
@@ -70,7 +75,8 @@ Go 侧为纯生产者（仅启动期连通性 `ConsumeProbe`，非业务消费�
 
 ## 5. 已知不一致 / 待清理（历史遗留）
 
-1. `topics.go` 注释过时：`TopicArticleRetry` 描述为 Postgres 调度式，实际是 Kafka topic 路径。
-2. `topics.go` 缺 `article.tasks.process` / `feishu.commands.dlq` 常量，存在魔法字符串漂移风险。
-3. `article.sync` 有生产者(compensate)无消费者，补偿链路未闭环（可加消费者 + 同步重试上限 + DLQ）。
+1. ~~`topics.go` 注释过时：`TopicArticleRetry` 描述为 Postgres 调度式~~ → 已在 Q3 修正为「Kafka topic 路径」。
+2. `topics.go` 仍缺 `article.tasks.process` / `feishu.commands.dlq` 常量，存在魔法字符串漂移风险（Python 直接写字符串；若改需同步更新）。
+3. ~~`article.sync` 有生产者无消费者，补偿链路未闭环~~ → Q3 已闭环（`worker_sync.py` 消费 + `notes.sync.dlq` + 同步重试上限）。
 4. `retry_scheduled` 枚举值残留（因 PG 不支持直接 DROP 单个枚举值，保留为无害残留；如需彻底清理需重建类型迁移）。
+5. `notes.sync.dlq` 暂无消费者（按设计暂留人工 / AKHQ 查看；如需自动处置可后续加消费者）。
