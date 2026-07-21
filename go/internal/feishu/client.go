@@ -1,20 +1,23 @@
-// Package feishu — 飞书 WS 长连接收事件 + URL 抽取。
-// Go 职责(基础设施): 仅收事件 + 抽取 URL, 不写 Wiki/Obsidian(那是 Python 的活)。
+// Package feishu — 飞书 WS 长连接收事件 + URL 抽取 + @机器人 RAG 问答编排。
+// Go 职责(基础设施): 收事件 + 抽取 URL + 管飞书收发(发"思考中"/patch 结果); 不写 Wiki/Obsidian。
 package feishu
 
 import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"regexp"
+	"strings"
 
 	lark "github.com/larksuite/oapi-sdk-go/v3"
 	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 	larkws "github.com/larksuite/oapi-sdk-go/v3/ws"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Message 是经飞书事件解析、URL 抽取后的归一化结构, 供下游(Phase 3 校验/去重/Outbox)消费。
+// Message 是经飞书事件解析、URL 抽取后的归一化结构, 供下游(校验/去重/Outbox)消费。
 type Message struct {
 	MessageID   string
 	ChatID      string
@@ -26,58 +29,62 @@ type Message struct {
 }
 
 // URLHandler 处理一条已抽取 URL 的飞书消息。
-// Phase 2 仅打印; Phase 3 起改为 校验+去重+写 Outbox(Transactional Outbox); relay 推 Kafka 在 Phase 4。
 type URLHandler func(ctx context.Context, msg Message) error
 
-// Client 封装飞书 WS 长连接。
+// Client 封装飞书 WS 长连接 + 收发消息 + RAG 编排所需依赖(池 / lark REST 客户端 / Kafka brokers)。
 type Client struct {
-	appID     string
-	appSecret string
-	handler   URLHandler
-	domain    string
-	logLevel  larkcore.LogLevel
+	appID      string
+	appSecret  string
+	handler    URLHandler
+	domain     string
+	logLevel   larkcore.LogLevel
+	larkClient *lark.Client  // 飞书 REST 客户端(发/编辑消息用)
+	pool       *pgxpool.Pool // PostgreSQL(rag_questions + outbox 双写)
+	brokers    []string      // Kafka brokers(RAG 结果消费者连接用)
 }
 
 // Option 调整 Client 的可选行为(函数式选项, 不破坏 NewClient 既有签名)。
 type Option func(*Client)
 
-// WithDomain 设置飞书开放平台域名。
-// 默认 lark.LarkBaseUrl(国际版 Lark https://open.larksuite.com), 本项目即国际版 Lark。
-// 若改用中国飞书, 传 WithDomain(lark.FeishuBaseUrl)(https://open.feishu.cn)。
-// ⚠️ 注意: 官方示例代码里写的是 lark.LarkBaseUrl, 本项目用的就是国际版, 故默认保持一致;
-//    若误用中国飞书端点, 需显式传 WithDomain(lark.FeishuBaseUrl)。
+// WithDomain 设置飞书开放平台域名(默认国际版 Lark; 中国飞书传 lark.FeishuBaseUrl)。
 func WithDomain(domain string) Option {
 	return func(c *Client) { c.domain = domain }
 }
 
-// WithLogLevel 设置 SDK 内部日志级别。默认 LogLevelInfo(生产够用);
-// 排查 WS 握手/重连问题时可临时传 larkcore.LogLevelDebug。
+// WithLogLevel 设置 SDK 内部日志级别。
 func WithLogLevel(level larkcore.LogLevel) Option {
 	return func(c *Client) { c.logLevel = level }
 }
 
-// NewClient 构造飞书客户端。handler 为消息处理回调(Phase 2 打印, Phase 3 入队)。
-// 可选 Option: WithDomain / WithLogLevel。
+// WithDB 注入 PostgreSQL 连接池(RAG 编排双写 rag_questions + outbox 用)。
+func WithDB(pool *pgxpool.Pool) Option {
+	return func(c *Client) { c.pool = pool }
+}
+
+// WithKafkaBrokers 注入 Kafka brokers(RAG 结果消费者连接 feishu.rag.results 用)。
+func WithKafkaBrokers(brokers []string) Option {
+	return func(c *Client) { c.brokers = brokers }
+}
+
+// NewClient 构造飞书客户端。handler 为消息处理回调。
 func NewClient(appID, appSecret string, handler URLHandler, opts ...Option) *Client {
 	c := &Client{
 		appID:     appID,
 		appSecret: appSecret,
 		handler:   handler,
-		domain:    lark.LarkBaseUrl, // 国际版 Lark (open.larksuite.com); 中国飞书传 WithDomain(lark.FeishuBaseUrl)
+		domain:    lark.LarkBaseUrl, // 国际版 Lark (open.larksuite.com)
 		logLevel:  larkcore.LogLevelInfo,
 	}
 	for _, opt := range opts {
 		opt(c)
 	}
+	// 飞书 REST 客户端(发群消息 / 编辑消息), 与 WS 长连接共用 appID/secret。
+	c.larkClient = lark.NewClient(c.appID, c.appSecret, lark.WithLogLevel(c.logLevel))
 	return c
 }
 
 // Start 建立 WS 长连接并阻塞, 直到 ctx 取消或连接异常。
-// 与官方示例用 context.Background() 不同, 这里传入可取消的 ctx, 配合 main 的信号监听实现优雅退出。
 func (c *Client) Start(ctx context.Context) error {
-	// NewEventDispatcher 的两个空串分别是 eventVerificationToken 与 eventEncryptKey。
-	// WS 长连接已通过 app_id/app_secret 握手鉴权, 通常无需事件级校验; 若开启事件订阅加密再补 encryptKey。
-	// 本项目只消费 IM 消息事件, 不订阅审批等自定义事件, 故不注册 OnCustomizedEvent。
 	eventDispatcher := dispatcher.NewEventDispatcher("", "").
 		OnP2MessageReceiveV1(c.onMessageReceive)
 
@@ -116,7 +123,7 @@ func (c *Client) onMessageReceive(ctx context.Context, event *larkim.P2MessageRe
 
 	slog.Debug("feishu message received", "message_id", messageID, "chat_type", chatType, "type", messageType)
 
-	// Phase 2 仅处理文本消息; 后续可扩展 post/image 等富文本里的 URL 抽取
+	// 仅处理文本消息; 后续可扩展 post/image 等富文本里的 URL 抽取
 	if messageType != "text" {
 		slog.Debug("skip non-text feishu message", "type", messageType, "chat_id", chatID)
 		return nil
@@ -131,10 +138,16 @@ func (c *Client) onMessageReceive(ctx context.Context, event *larkim.P2MessageRe
 		text = tc.Text
 	}
 
-	// 群内 @机器人 即视为 RAG 提问入口（本期仅占位，处理逻辑后续实现）
+	// 群内 @机器人 = RAG 提问入口(方案 A + A2: Kafka 往返, Go 管飞书 I/O)。
 	if isBotMentioned(msg) {
-		slog.Info("[TODO] @bot RAG query received (处理逻辑待实现)",
-			"message_id", messageID, "chat_id", chatID, "text", text)
+		if c.pool == nil {
+			slog.Warn("[RAG] pool 未配置, 跳过 @机器人 提问", "chat_id", chatID)
+			return nil
+		}
+		question := cleanBotMention(text)
+		slog.Info("[RAG] @bot question received", "message_id", messageID, "chat_id", chatID, "question", question)
+		// 异步编排: 不阻塞 WS 事件回调(发思考中 + 写库 + 回填)。
+		go c.StartRAG(context.Background(), chatID, question)
 		return nil
 	}
 
@@ -151,9 +164,16 @@ func (c *Client) onMessageReceive(ctx context.Context, event *larkim.P2MessageRe
 	return c.handler(ctx, m)
 }
 
+// botMentionRe 匹配飞书文本里的 @机器人 占位符(形如 @_user_1)。
+var botMentionRe = regexp.MustCompile(`@_user_\d+`)
+
+// cleanBotMention 去掉问题文本中的 @机器人 占位符, 还原纯净提问。
+func cleanBotMention(text string) string {
+	return strings.TrimSpace(botMentionRe.ReplaceAllString(text, ""))
+}
+
 // isBotMentioned 判定消息是否 @了本机器人（飞书群 @机器人 = RAG 提问入口）。
-// 注意：回调里的是 *larkim.EventMessage（不是 *larkim.Message），二者类型不同；
-// EventMessage.Mentions []*MentionEvent，MentionEvent.MentionedType *string（"bot" 表示 @机器人）。
+// 回调里的是 *larkim.EventMessage; EventMessage.Mentions []*MentionEvent，MentionedType *string（"bot" 表示 @机器人）。
 func isBotMentioned(msg *larkim.EventMessage) bool {
 	if msg == nil || len(msg.Mentions) == 0 {
 		return false

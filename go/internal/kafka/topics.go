@@ -9,4 +9,6 @@ const (
 	TopicArticleDLQ     = "article.tasks.dlq"    // 死信(耗尽重试, 暂无人消费)
 	TopicArticleSync    = "article.sync"         // 补偿同步(Go compensate 发, Python worker_sync 消费重推飞书/Obsidian)
 	TopicNotesSyncDLQ   = "notes.sync.dlq"       // 同步死信(同步重试达上限, 暂无人消费)
+	TopicFeishuRag      = "feishu.rag"           // @机器人 RAG 提问(Go 双写 outbox→relay 投递, Python worker_rag 消费)
+	TopicFeishuRagResults = "feishu.rag.results" // RAG 结果回传(Python worker_rag 发, Go 结果消费者 patch 飞书消息)
 )

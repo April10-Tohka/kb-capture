@@ -5,8 +5,9 @@
 > Q3 闭环（2026-07-20）：新增 `worker_sync.py` 消费 `article.sync` 重推飞书/Obsidian，补 `notes.sync.dlq` topic 与 `sync_*_attempts` 列，达 5 次置 `dead`。补偿链路闭环。
 > 2026-07-20 补：Go `topics.go` 补齐 `article.tasks.process` 常量（现 6 个齐全）；Python 新增 `common/topics.py` 统一常量，5 个 worker 改从它导入，魔法字符串已消除（topic 名三处——`topics.go` / `common/topics.py` / `init-topics.sh`——已加注释要求同步）。飞书重复文档问题记为 TODO（见 `docs/TODO.md`）。
 > 2026-07-20 RAG 入口收敛：飞书命令路由（`feishu.commands` topic + `feishu_router.py` + `processed_commands` 表）已整体移除；**RAG 唯一提问入口改为「飞书群 @机器人」**，@机器人 判定在 Go `client.go` 的 `onMessageReceive` 中（本期仅打印 `[TODO]` 占位，处理逻辑后续实现）。HTTP `/ask`、CLI `rag_cli.py` 等其余入口同步删除。
+> 2026-07-21 @机器人 RAG 已实现：新增 `rag_questions` 表（migration 0008，枚举改名 `rag_question_status`——因 `rag_status` 已被 notes 表占用，避免冲突）+ `feishu.rag` / `feishu.rag.results` 两个 topic。链路：Go `client.go` 命中 @机器人 → `StartRAG` 同事务写 `rag_questions`+`outbox(feishu.rag)` → relay 投递 → Python `worker_rag.py` 调 `ask()` 发 `feishu.rag.results` → Go 结果消费者 patch 飞书消息。设计定稿见 `docs/rag-at-bot-design.md`。
 
-## 1. 数据库表（4 张 + 4 枚举）
+## 1. 数据库表（5 张 + 5 枚举）
 
 | 表 | 用途 | 关键列 | 迁移 |
 |---|---|---|---|
@@ -14,18 +15,20 @@
 | `notes` | 规范笔记（**PG 权威源**） | `task_id`(唯一FK→tasks), `markdown`, `tags[]`, `feishu_url`, `obsidian_path`, `sync_feishu_status`/`sync_obsidian_status`, `sync_feishu_attempts`/`sync_obsidian_attempts`(`0006`), `rag_status`, `updated_at`(`0002`) | `0001`+`0002`+`0006` |
 | `chunks` | RAG 切片（向量在 Qdrant，本表存文本分块 + `qdrant_id` 引用） | `note_id`(FK cascade), `chunk_index`, `content`, `qdrant_id`(`0003` 由 `milvus_id` 改名), `chunk_type`/`heading`(`0004`) | `0001`+`0003`+`0004` |
 | `outbox` | Transactional Outbox（与 tasks 同事务写，relay 投递） | `topic`, `key`(=url_hash), `payload jsonb`, `status`(pending/sent) | `0001` |
+| `rag_questions` | @机器人 RAG 提问记录（关联键 `id`=rag_question_id UUID；`message_id` 永不出 Go） | `id`(UUID PK), `message_id`(TEXT, ''=未发思考中), `chat_id`, `question`, `answer`, `rag_status`(`rag_question_status`), `attempts`, `created_at`/`updated_at` | `0008` |
 
 枚举（`0001` 用 `DO $$` 块创建，因 PG 不支持 `CREATE TYPE IF NOT EXISTS`；`schema/enums.sql` 仅镜像给 sqlc 解析，不进 migrate）：
 - `task_status`：`pending` / `processing` / `done` / `failed` / `dead`（原含 `retry_scheduled`，已随 scheduler 删除而弃用，枚举值保留为无害残留）
 - `sync_status`：`pending` / `success` / `failed` / `dead`（`dead` 由 `0006` 加入：同步重试达上限）
-- `rag_status`：`pending` / `done` / `failed`
+- `rag_status`：`pending` / `done` / `failed`（notes 表用，RAG 笔记状态）
+- `rag_question_status`：`pending` / `done` / `failed`（`0008` 新增，@机器人 提问状态——因 `rag_status` 名已被 notes 占用而改名）
 - `outbox_status`：`pending` / `sent`
 
-## 2. Kafka Topic（init-topics.sh 创建 6 个，partitions=3, rf=1）
+## 2. Kafka Topic（init-topics.sh 创建 8 个，partitions=3, rf=1）
 
-`article.tasks` · `article.tasks.process` · `article.tasks.retry` · `article.tasks.dlq` · `article.sync` · `notes.sync.dlq`
+`article.tasks` · `article.tasks.process` · `article.tasks.retry` · `article.tasks.dlq` · `article.sync` · `notes.sync.dlq` · `feishu.rag` · `feishu.rag.results`
 
-> Go 的 `topics.go` 已定义全部 6 个常量；Python 侧统一从 `common/topics.py` 导入，业务代码无魔法字符串。topic 名三处定义——`go/internal/kafka/topics.go` / `python/common/topics.py` / `deploy/kafka/init-topics.sh`——已加注释要求同步修改，防止漂移。
+> Go 的 `topics.go` 已定义全部 8 个常量；Python 侧统一从 `common/topics.py` 导入，业务代码无魔法字符串。topic 名三处定义——`go/internal/kafka/topics.go` / `python/common/topics.py` / `deploy/kafka/init-topics.sh`——已加注释要求同步修改，防止漂移。
 
 ## 3. Producer / Consumer 归属
 
@@ -37,6 +40,8 @@
 | `article.tasks.dlq` | Worker（达上限 / 毒消息） | 无（人工 / AKHQ 查看） | 文章死信 |
 | `article.sync` | Go `compensate` | Sync `worker_sync.py`（组 `article-sync`） | 派生输出补偿事件（重推飞书/Obsidian，闭环） |
 | `notes.sync.dlq` | Sync `worker_sync.py`（同步达上限） | 无（人工 / AKHQ 查看） | 同步死信（飞书/Obsidian 重试耗尽） |
+| `feishu.rag` | Go `relay`（读 `rag_questions`+`outbox` 同事务写后投递） | RAG `worker_rag.py`（组 `feishu-rag`） | @机器人 提问指令（key=rag_question_id UUID），触发 `ask()` |
+| `feishu.rag.results` | RAG `worker_rag.py` | Go `rag_result_consumer`（组 `go-rag-result`） | RAG 结果回传（answer+citations / failed），Go 据此 patch 飞书消息 |
 
 Go 侧为纯生产者（仅启动期连通性 `ConsumeProbe`，非业务消费端）。relay / compensate 都是 producer。
 
@@ -66,6 +71,14 @@ Go 侧为纯生产者（仅启动期连通性 `ConsumeProbe`，非业务消费�
 - Python `f_rag` / `repo_notes.replace_chunks`：每篇笔记切片时**整篇重建**——先 `DELETE WHERE note_id=?`，再逐块 `INSERT`（`chunk_index`, `chunk_type`, `heading`, `content`, `qdrant_id`）。`qdrant_id` 唯一索引防并发重复行。
 - 向量本身不在此表，由 `qdrant_id` 指向 Qdrant 里的 point。
 
+### rag_questions（@机器人 提问记录，RAG 问答链路）
+- Go `client.go` `onMessageReceive`：命中 `isBotMentioned`（@机器人）后 `go c.StartRAG(...)`，异步编排。
+- Go `rag_flow.StartRAG`：① 同事务 `INSERT rag_questions(id=UUID, message_id='', chat_id, question, rag_status='pending', attempts=0)` + `INSERT outbox(topic='feishu.rag', key=rag_question_id, payload)`；② 事务提交后 `SendThinking`（带 `Uuid=rag_question_id` 幂等）发"思考中"→ 拿 `message_id` 回填。复用现有 Outbox+relay"至少一次"投递。
+- Python `worker_rag.py`（组 `feishu-rag`）：消费 `feishu.rag` → `ask(question, top_k=5)` → `publish(feishu.rag.results, {rag_question_id, answer, citations})`；失败重投 `feishu.rag`（payload 带 `attempts+1`），超 3 次发 `{status:'failed'}`。逐条 commit offset。
+- Go `rag_result_consumer.RunResultConsumer`：消费 `feishu.rag.results` → 按 `rag_question_id` 查 `message_id` → 渲染文本（答案截断 2000 / 引用前 5 / 空结果兜底）→ `PatchText` patch 飞书消息 → `finishRAG` 写 `answer` + 翻 `done`/`failed`。patch 失败 3 次指数退避，仍失败记日志、仍置 done（答案在 DB）。
+- Go `reconciler.RunReconciler`：周期扫 ① `message_id='' AND pending`（补发"思考中"并回填）② `pending AND created_at<now()-5min`（patch 超时提示并翻 done）。兜底双写崩溃 / 检索超时。
+- **关键不变量**：`message_id`（飞书消息 id）永不出 Go，仅由 `rag_question_id`(UUID) 在 Kafka 往返中关联；Python 不持有飞书凭据，只跑 `ask()`。
+
 ## 5. 已知不一致 / 待清理（历史遗留）
 
 1. ~~`topics.go` 注释过时：`TopicArticleRetry` 描述为 Postgres 调度式~~ → 已在 Q3 修正为「Kafka topic 路径」。
@@ -73,4 +86,4 @@ Go 侧为纯生产者（仅启动期连通性 `ConsumeProbe`，非业务消费�
 3. ~~`article.sync` 有生产者无消费者，补偿链路未闭环~~ → Q3 已闭环（`worker_sync.py` 消费 + `notes.sync.dlq` + 同步重试上限）。
 4. `retry_scheduled` 枚举值残留（因 PG 不支持直接 DROP 单个枚举值，保留为无害残留；如需彻底清理需重建类型迁移）。
 5. `notes.sync.dlq` 暂无消费者（按设计暂留人工 / AKHQ 查看；如需自动处置可后续加消费者）。
-6. 飞书命令路由（原 `feishu.commands` / `feishu_router.py` / `processed_commands` 表）已整体移除，RAG 入口收敛为「飞书群 @机器人」（Go `client.go` 仅占位，处理逻辑见 `docs/TODO.md`）。
+6. 飞书命令路由（原 `feishu.commands` / `feishu_router.py` / `processed_commands` 表）已整体移除，RAG 入口收敛为「飞书群 @机器人」，并在 2026-07-21 实现完整链路（详见上方 `rag_questions` 与 `docs/rag-at-bot-design.md`）。

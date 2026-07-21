@@ -103,12 +103,16 @@ func main() {
 			}
 			return nil
 		}
-		fsClient := feishu.NewClient(cfg.LarkAppID, cfg.LarkAppSecret, feishuHandler)
+		fsClient := feishu.NewClient(cfg.LarkAppID, cfg.LarkAppSecret, feishuHandler,
+			feishu.WithDB(pool), feishu.WithKafkaBrokers(cfg.KafkaBrokers))
 		go func() {
 			if err := fsClient.Start(ctx); err != nil {
 				slog.Error("feishu ws stopped", "err", err)
 			}
 		}()
+		// @机器人 RAG 问答链路: 结果消费者(patch 飞书消息) + reconciler(补发/超时兜底)
+		go fsClient.RunResultConsumer(ctx)
+		go fsClient.RunReconciler(ctx)
 	} else {
 		slog.Warn("LARK_APP_ID/SECRET 未配置, 跳过飞书 WS 连接(仅 PG/Kafka + 后台循环)")
 	}

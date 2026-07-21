@@ -9,6 +9,8 @@
     ARTICLE_TASKS_DLQ     <-> TopicArticleDLQ
     ARTICLE_SYNC          <-> TopicArticleSync
     NOTES_SYNC_DLQ        <-> TopicNotesSyncDLQ
+    FEISHU_RAG            <-> TopicFeishuRag
+    FEISHU_RAG_RESULTS    <-> TopicFeishuRagResults
 """
 from typing import Final
 
@@ -18,3 +20,7 @@ ARTICLE_TASKS_RETRY: Final[str] = "article.tasks.retry"
 ARTICLE_TASKS_DLQ: Final[str] = "article.tasks.dlq"
 ARTICLE_SYNC: Final[str] = "article.sync"
 NOTES_SYNC_DLQ: Final[str] = "notes.sync.dlq"
+
+# @机器人 RAG 问答(方案 A + A2: Kafka 往返, Go 管飞书 I/O)
+FEISHU_RAG: Final[str] = "feishu.rag"                 # Go 双写 outbox → relay 投递 → worker_rag 消费
+FEISHU_RAG_RESULTS: Final[str] = "feishu.rag.results" # worker_rag 回传结果 → Go 结果消费者 patch 飞书消息
