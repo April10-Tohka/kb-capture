@@ -46,7 +46,7 @@ class IntentRouter:
 
             llm = ChatGoogleGenerativeAI(model=GEMINI_MODEL, temperature=0)
             structured = llm.with_structured_output(_Schema)
-            res = structured.invoke(prompts.ROUTER_PROMPT.format(query=query))
+            res = structured.invoke(ROUTER_PROMPT.format(query=query))
             return INTENT_MAP.get(res.intent, DEFAULT_INTENT)
         except Exception as e:
             print(f"⚠️ 意图分类失败，回退默认意图 B: {e}")

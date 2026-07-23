@@ -31,7 +31,15 @@ def ask(query: str, top_k: int = 5) -> dict:
 
 
 def retrieve(query: str, top_k: int = 5, chunk_types: list | None = None) -> list:
-    """暴露底层检索（不含生成）；候选窗口取 top_k 的 4 倍供重排。"""
-    return _get_pipeline().retriever.retrieve(
-        query, candidate_window=top_k * 4, chunk_types=chunk_types
-    )
+    """暴露底层检索（不含生成）；候选窗口取 top_k 的 4 倍供重排。
+
+    直接走模块化链路：vectorize → hybrid_retriever → reranker，返回命中结构列表。
+    """
+    from rag.online.hybrid_retriever import hybrid_retrieve
+    from rag.online.reranker import Reranker
+    from rag.online.vectorize import vectorize_query
+
+    vectors = vectorize_query(query)
+    candidates = hybrid_retrieve(vectors, candidate_window=top_k * 4, chunk_types=chunk_types)
+    docs = Reranker(top_k=top_k).rerank(query, candidates)
+    return [Reranker.doc_to_hit(d) for d in docs]
