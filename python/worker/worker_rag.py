@@ -3,6 +3,9 @@
 消费 feishu.rag（Go 通过 outbox/relay 投递）→ 调 rag/retrieve.ask 生成答案 →
 把结果发回 feishu.rag.results（Go 结果消费者 patch 飞书消息）。
 
+ask() 现委托 rag.online.pipeline.RAGPipeline（Hybrid 检索 + Cross-encoder 重排 +
+意图 Router），本消费者只负责 Kafka 收发与重试，不感知内部检索实现。
+
 失败处理：ask 异常 → 重投 feishu.rag（payload 带 attempts+1）；超 MAX_RAG_ATTEMPTS 次
 → 发 {status:'failed'} 让 Go 兜底 patch 失败文案。逐条提交 offset（对齐 worker_sync 语义）。
 
