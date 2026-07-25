@@ -9,9 +9,10 @@
 from langchain_core.documents import Document
 
 from rag.online.vectorstore import hybrid_search
+from rag.online.vectorize import QueryVectors
 
 
-def hybrid_retrieve(vectors: "QueryVectors", candidate_window: int, chunk_types: list = None) -> list:
+def hybrid_retrieve(vectors: QueryVectors, candidate_window: int, chunk_types: list = None) -> list:
     """对查询向量做 Hybrid 融合检索，返回候选 Document（payload 元数据带入 metadata）。
 
     Args:
