@@ -6,3 +6,4 @@ CREATE TYPE task_status AS ENUM ('pending','processing','done','failed','dead','
 CREATE TYPE sync_status AS ENUM ('pending','success','failed','dead');
 CREATE TYPE rag_status AS ENUM ('pending','success','failed');
 CREATE TYPE outbox_status AS ENUM ('pending','sent');
+CREATE TYPE rag_question_status AS ENUM ('pending','done','failed');
