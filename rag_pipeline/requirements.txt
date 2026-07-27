@@ -1,0 +1,30 @@
+# rag_pipeline 依赖(见 docs/rag_offline_pipeline_qdrant.md §0/§5)
+# 安装: python -m venv venv && source venv/bin/activate && pip install -r requirements.txt
+# 注意: playwright 装完还需 `playwright install chromium` 下载浏览器; trafilatura 需系统 libxml2(多数 Linux 自带)。
+
+# Kafka(同步客户端, 与 Go 侧 outbox/relay 解耦)
+kafka-python>=2.0.2
+
+# PostgreSQL(rag schema: url_state / chunk_registry / processing_failures)
+psycopg[binary]>=3.1
+
+# 抓取
+httpx>=0.27
+playwright>=1.40
+
+# 正文提取
+trafilatura>=1.12
+readability-lxml>=0.8
+
+# 分块(LangChain, 不用其 VectorStore 抽象以保留对 point_id/payload 的完全控制)
+langchain>=0.3
+langchain-text-splitters>=0.3
+
+# Embedding(Gemini)
+langchain-google-genai>=2.0
+
+# 向量库
+qdrant-client>=1.9
+
+# 配置
+python-dotenv>=1.0

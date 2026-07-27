@@ -59,10 +59,13 @@ Fetcher 抓取 HTML 落盘后产出，Extractor 消费。
 
 ### 3 / 5 / 6. `rag.fetch.failed` / `rag.extract.failed` / `rag.embed.failed`
 
-各阶段失败统一格式，DLQ 消费者做指数退避重试（重新 produce 回原 topic），超过最大重试次数写入 `processing_failures` 表停止重试。
+各阶段失败统一格式，DLQ 消费者做指数退避重试（重新 produce 回原 topic），超过最大重试次数写入 `rag.processing_failures` 表停止重试。
+
+为支持 DLQ 无状态重投（重投需还原原始消息体），Python 实现在此基础 schema 上扩展两个字段：`origin_topic`（原始 topic 名）与 `origin_value`（原始消息体）。重试计数通过原消息体里的内部字段 `_retry_count` 在重投链上递增传递（服务侧忽略该字段）。
 
 ```jsonc
-{ "url": "...", "error_type": "timeout", "error_message": "...", "retry_count": 2 }
+{ "url": "...", "error_type": "timeout", "error_message": "...", "retry_count": 2,
+  "origin_topic": "rag.url.ingest", "origin_value": { /* 原始消息体 */ } }
 ```
 
 ### 4. `rag.chunk.ready`
