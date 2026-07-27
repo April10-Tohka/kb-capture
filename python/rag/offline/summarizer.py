@@ -1,27 +1,24 @@
-"""Stage B — 调 Gemini 把正文变成结构化笔记。
+"""节点 2 — 调 Gemini（LangChain ChatGoogleGenerativeAI）把正文变成结构化笔记。
 
-与 demo 的差异（Phase 5 设计升级）：
-- demo 只产一个带 YAML frontmatter 的 markdown 字符串；
-- 这里要求 Gemini 输出**结构化 JSON**（title/tags/ai_summary/my_thoughts/qa/markdown），
-  再拆列落库（notes 表的独立列），qa_jsonb 供 Phase 7 RAG 切片检索。
-- 用 response_mime_type="application/json" 强制 JSON 模式，并做 code-fence 兜底清洗。
+与原 b_generate 的差异：
+- 用 rag.common.llm.build_llm()（ChatGoogleGenerativeAI）替代裸 google-genai；
+- 强制 JSON 模式（response_mime_type=application/json），产出结构化 dict：
+  {title, tags, ai_summary, my_thoughts, qa[], markdown}。
+- 薄页面（正文 < MIN_RICH_LEN）跳过 LLM，直接存轻量笔记。
 """
 import json
-from datetime import datetime
 
-from google import genai
-from google.genai import types
+from rag.common.llm import build_llm
+from rag.offline.extractor import MIN_RICH_LEN
 
-from common.config import GEMINI_API_KEY, GEMINI_MODEL, GEMINI_TIMEOUT
-from worker.stages.a_fetch import MIN_RICH_LEN
-
-_client = (
-    genai.Client(api_key=GEMINI_API_KEY, http_options=types.HttpOptions(timeout=GEMINI_TIMEOUT))
-    if GEMINI_API_KEY
-    else None
+# 系统角色：知识库管理助手
+_SYSTEM = (
+    "你是一个专业的知识库管理助手。你会阅读用户给的文章正文，"
+    "提取核心信息并严格按指定 JSON 格式输出，不要添加任何多余解释文字或 markdown 代码块。"
 )
 
-_PROMPT_TEMPLATE = """你是一个专业的知识库管理助手。请阅读以下文章正文，并提取出相关信息。
+# 用户提示模板（{} 里填正文）
+_PROMPT_TEMPLATE = """请阅读以下文章正文，并提取出相关信息。
 你必须严格按照下面的 JSON 格式输出（不要添加任何多余的解释文字或 markdown 代码块）：
 
 {{
@@ -45,7 +42,6 @@ def _sanitize_json(text: str) -> str:
     """去掉 Gemini 可能包裹的 ```json ... ``` 代码块，拿到纯 JSON 字符串。"""
     t = text.strip()
     if t.startswith("```"):
-        # 去掉开头的 ``` 或 ```json
         t = t.strip("`")
         if t.lower().startswith("json"):
             t = t[4:]
@@ -70,23 +66,16 @@ def build_lightweight_note(url: str, title: str, content: str) -> dict:
 
 
 def generate(url: str, source: str, title: str, content: str) -> dict:
-    """调用 Gemini 生成结构化笔记。返回 dict：
+    """调用 Gemini（ChatGoogleGenerativeAI）生成结构化笔记。返回 dict：
     {title, tags[], ai_summary, my_thoughts, qa[], markdown}。
     """
-    if _client is None:
-        raise RuntimeError("GEMINI_API_KEY 未配置，无法调用 Gemini。")
-    if not content:
-        raise ValueError("文章内容为空，无法生成笔记。")
-
+    llm = build_llm()
     prompt = _PROMPT_TEMPLATE.format(content=content[:15000])
 
-    resp = _client.models.generate_content(
-        model=GEMINI_MODEL,
-        contents=prompt,
-        config=types.GenerateContentConfig(response_mime_type="application/json"),
-    )
+    from langchain_core.messages import HumanMessage, SystemMessage
 
-    data = json.loads(_sanitize_json(resp.text))
+    resp = llm.invoke([SystemMessage(content=_SYSTEM), HumanMessage(content=prompt)])
+    data = json.loads(_sanitize_json(resp.content))
 
     # 兜底字段，避免缺列
     data.setdefault("title", title)

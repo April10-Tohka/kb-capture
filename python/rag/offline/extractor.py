@@ -1,8 +1,10 @@
-"""Stage A — 抓取网页并抽取纯净正文（移植自 main.py）。
+"""节点 1 — ETL / 抓取网页并抽取纯净正文（LangChain 不涉及此处，沿用 httpx+bs4+readability）。
 
-保留原 demo 的两处关键经验：
+保留原 a_fetch 的两处关键经验：
 1. 微信公众号优先直取 #js_content（通用 readability 对微信常抓错容器）。
 2. 抓取结果疑似被拦截/精简页时，按 UI 噪声词占比判定，触发重试。
+
+这是 RAG 离线阶段的入口：从 Kafka 拿到的 URL 在这里被重新抓取（不是消费 PG notes）。
 """
 import asyncio
 
@@ -25,8 +27,6 @@ _UI_NOISE = [
 # - MIN_CONTENT_LEN <= len < MIN_RICH_LEN：薄页面（索引页/落地页），
 #   不调 Gemini，直接存轻量笔记，避免拿几句话去生成垃圾 AI 摘要。
 # - >= MIN_RICH_LEN：正常长文，走完整 Gemini 结构化笔记。
-# 想「更严格、薄页面也丢弃」就把 MIN_CONTENT_LEN 调大（如 200）；
-# 想「薄页面也调 Gemini 出摘要」就把 MIN_RICH_LEN 调小（如 30）。
 MIN_CONTENT_LEN = 20
 MIN_RICH_LEN = 80
 
