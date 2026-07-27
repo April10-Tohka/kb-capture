@@ -18,9 +18,12 @@ fi
 echo "using kafka-topics: $KAFKA_TOPICS_SH"
 
 BOOTSTRAP="kafka:9092"
-# 以下 topic 名必须与 Go go/internal/kafka/topics.go 与 Python python/common/topics.py 保持一致。
-# 若改 topic 名，三处需同步修改，否则生产/消费端会因找不到 topic 而失败。
-TOPICS="article.tasks article.tasks.process article.tasks.retry article.tasks.dlq article.sync notes.sync.dlq feishu.rag feishu.rag.results"
+# topic 名的"唯一真相源"是 contracts/kafka_topics.md; 修改时同步:
+#   - feishu-gateway/internal/kafkaio/topics.go (Go 网关)
+#   - rag_pipeline/kafka_io/topics.py          (Python RAG 管道, 待开发)
+# rag.* : 新设计(feishu-gateway + rag_pipeline)的 topic 链(见 docs/feishu_rag_gateway_design.md / docs/rag_offline_pipeline_qdrant.md)
+# 其余  : 旧 go/ + python/ 遗留 topic, 在 Python 侧按新设计重建前保留不删。
+TOPICS="rag.url.ingest rag.content.fetched rag.fetch.failed rag.chunk.ready rag.extract.failed rag.embed.failed rag.url.completed article.tasks article.tasks.process article.tasks.retry article.tasks.dlq article.sync notes.sync.dlq feishu.rag feishu.rag.results"
 
 for t in $TOPICS; do
   "$KAFKA_TOPICS_SH" \
