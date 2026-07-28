@@ -31,23 +31,24 @@ kb-capture/
 ├── feishu-gateway/   # Go 网关: 飞书接入 + outbox/relay (cmd/gateway)
 │   ├── cmd/gateway/        # 单二进制入口, ws-listener + relay 两 goroutine
 │   ├── internal/           # config / feishu / urlx / dedup / outbox / relay / kafkaio
-│   ├── migrations/         # gateway schema (0001_init.sql)
 │   └── Dockerfile
-├── contracts/        # Go/Python 共享的 Kafka 契约(唯一真相源)
-│   └── kafka_topics.md
 ├── rag_pipeline/     # Python RAG 离线管道: Fetcher/Extractor/Embedder + DLQ
 │   ├── core/               # fetch / extract / chunk / metadata / embedding / qdrant_store
 │   ├── services/           # fetcher / extractor / embedder (各消费循环 + 状态机)
 │   ├── dlq/                # retry_consumer(指数退避重投)
-│   ├── db/                 # schema.sql(rag schema) / models / repository
+│   ├── db/                 # models / repository
 │   ├── kafka_io/           # topics / producer / consumer_base
 │   └── tests/              # 纯逻辑单测
+├── contracts/        # Go/Python 共享的 Kafka 契约(唯一真相源)
+│   └── kafka_topics.md
 ├── deploy/           # docker-compose / migrations / kafka 初始化 / .env
 │   ├── docker-compose.yml  # postgres + kafka(KRaft) + qdrant + akhq + migrate
-│   ├── migrations/         # golang-migrate 格式(0001-0008 旧表[遗留] + 0009 gateway schema + 0010 rag schema)
+│   ├── migrations/         # golang-migrate: 0001_init.{up,down}.sql (gateway+rag schema)
 │   └── kafka/init-topics.sh
+├── schema/           # 数据库结构快照
+│   └── snapshot.sql         # pg_dump --schema-only 导出(由 update_snapshot.sh 生成)
 ├── docs/             # 设计文档与方案
-└── scripts/          # start_infra.sh / start_go.sh / start_python.sh
+└── scripts/          # start_infra / start_go / start_python / update_snapshot / db_clean_legacy
 ```
 
 ## 快速开始
@@ -55,7 +56,8 @@ kb-capture/
 ```bash
 # 1) 起基础设施(从仓库根)
 docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
-#    migrate 容器会自动应用 deploy/migrations/*.up.sql(含 0009 gateway schema + 0010 rag schema)
+#    migrate 容器自动应用 deploy/migrations/0001_init.up.sql(建 gateway+rag schema)
+#    kafka-init 自动创建 rag.* 等 topic
 
 # 2) 配置网关环境变量
 cp feishu-gateway/.env.example feishu-gateway/.env  # 填入 FEISHU_APP_ID/SECRET 等
@@ -72,18 +74,43 @@ cd .. && bash scripts/start_python.sh
 #    Fetcher/Extractor/Embedder/DLQ 四进程消费 rag.* → Qdrant tech_blog_kb 入库
 ```
 
-## 配置项（环境变量）
+## 环境变量（三份独立 .env，各服务各自加载）
 
-| 变量 | 说明 | 默认值 |
-| --- | --- | --- |
-| `PG_DSN` | PostgreSQL 连接串 | 必填 |
-| `KAFKA_BOOTSTRAP` | Kafka broker | `localhost:9092` |
-| `FEISHU_APP_ID` / `FEISHU_APP_SECRET` | 飞书应用凭证（兼容 `LARK_*`） | — |
-| `DEDUP_COOLDOWN_SECONDS` | 去重冷却窗口 | `86400` |
-| `RELAY_POLL_INTERVAL_MS` | relay 轮询间隔 | `500` |
-| `RELAY_BATCH_SIZE` | relay 每批投递条数 | `100` |
-| `RELAY_MAX_RETRY` | 单条最大重试次数（超过仅告警不丢弃） | `10` |
-| `HTTP_ADDR` | 健康检查监听地址 | `:8081` |
+项目有三个 `.env` 文件，**互不加载对方的文件**，各管各的：
+
+| 文件 | 谁加载 | 加载方式 | 内容 |
+| --- | --- | --- | --- |
+| `deploy/.env` | docker-compose（容器） | `docker compose --env-file deploy/.env` | 仅 compose 容器变量：`POSTGRES_USER/PASSWORD/DB`、`KAFKA_ADVERTISED_HOST` |
+| `feishu-gateway/.env` | Go 网关 | `start_go.sh` 进 `feishu-gateway/` 后 `source .env` + `godotenv.Load()` | `PG_DSN`、`KAFKA_BOOTSTRAP`、`FEISHU_APP_ID/SECRET`、`DEDUP_*`、`RELAY_*`、`HTTP_ADDR` |
+| `rag_pipeline/.env` | Python 管道 | `start_python.sh` 进 `rag_pipeline/` 后 `load_dotenv()` | `PG_DSN`、`KAFKA_BOOTSTRAP`、`GEMINI_API_KEY`、`EMBEDDING_*`、`QDRANT_*`、`RAW_DIR`、`DLQ/FETCH_*` |
+
+各文件复制对应 `.env.example` 为 `.env` 后填值（`.env` 已被 `.gitignore` 忽略）。`PG_DSN`/`KAFKA_BOOTSTRAP` 在两个应用 `.env` 里重复出现是正常的——两个服务是独立进程，各自连同一个 PG/Kafka。
+
+## 数据库结构
+
+完整表结构快照见 **`schema/snapshot.sql`**（schema-only，不含数据），可直接查看当前项目有哪些表/字段/索引。迁移源在 `deploy/migrations/0001_init.{up,down}.sql`（migrate 服务自动应用）。
+
+当前在用的两个 schema（旧 `public` 表已废弃删除）：
+
+- **`gateway` schema**（Go 网关）：`url_seen`（冷却去重）、`outbox_events`（outbox/relay）
+- **`rag` schema**（Python 管道）：`url_state`（URL 状态机）、`chunk_registry`（Qdrant point_id 注册）、`processing_failures`（失败日志）
+
+**改了迁移后重新生成快照**（在 WSL 内，需 docker）：
+```bash
+bash scripts/update_snapshot.sh   # 强制重跑 migrate → pg_dump gateway+rag schema → 覆盖 schema/snapshot.sql
+```
+
+**旧库清理**（已跑到旧 0010 的库想切到新 0001_init，二选一）：
+```bash
+# 方式 A: 清空卷重起(最干净, 会丢数据)
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml down -v
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
+
+# 方式 B: 不丢卷, 跑一次性清理 SQL 删旧表+重置 migrate 版本, 再 up
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml exec -T postgres \
+  psql -U kbuser -d kb_capture < scripts/db_clean_legacy.sql
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --force-recreate migrate
+```
 
 ## 测试
 

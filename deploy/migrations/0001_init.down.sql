@@ -1,10 +1,10 @@
--- 回滚 0001_init: 反向删除(先子后父, 先类型后表)
-DROP TABLE IF EXISTS outbox;
-DROP TABLE IF EXISTS chunks;
-DROP TABLE IF EXISTS notes;
-DROP TABLE IF EXISTS tasks;
-
-DROP TYPE IF EXISTS outbox_status;
-DROP TYPE IF EXISTS rag_status;
-DROP TYPE IF EXISTS sync_status;
-DROP TYPE IF EXISTS task_status;
+-- 回滚 0001_init: 按依赖逆序删除(先触发器/函数, 再表, 再 schema)
+DROP TRIGGER IF EXISTS trg_url_state_updated ON rag.url_state;
+DROP FUNCTION IF EXISTS rag.set_updated_at();
+DROP TABLE IF EXISTS rag.processing_failures;
+DROP TABLE IF EXISTS rag.chunk_registry;
+DROP TABLE IF EXISTS rag.url_state;
+DROP TABLE IF EXISTS gateway.outbox_events;
+DROP TABLE IF EXISTS gateway.url_seen;
+DROP SCHEMA IF EXISTS rag;
+DROP SCHEMA IF EXISTS gateway;
