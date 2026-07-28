@@ -42,13 +42,12 @@ kb-capture/
 │   ├── db/                 # schema.sql(rag schema) / models / repository
 │   ├── kafka_io/           # topics / producer / consumer_base
 │   └── tests/              # 纯逻辑单测
-├── python/           # 旧实现(仅保留 rag/online 在线问答 + api/worker/common/venv)
 ├── deploy/           # docker-compose / migrations / kafka 初始化 / .env
 │   ├── docker-compose.yml  # postgres + kafka(KRaft) + qdrant + akhq + migrate
-│   ├── migrations/         # golang-migrate 格式(0001-0008 旧表 + 0009 gateway schema + 0010 rag schema)
+│   ├── migrations/         # golang-migrate 格式(0001-0008 旧表[遗留] + 0009 gateway schema + 0010 rag schema)
 │   └── kafka/init-topics.sh
 ├── docs/             # 设计文档与方案
-└── scripts/          # 启动/维护脚本
+└── scripts/          # start_infra.sh / start_go.sh / start_python.sh
 ```
 
 ## 快速开始
