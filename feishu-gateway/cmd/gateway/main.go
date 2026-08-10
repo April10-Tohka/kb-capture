@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -16,7 +17,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	lark "github.com/larksuite/oapi-sdk-go/v3"
 
+	"feishu-gateway/internal/bot"
 	"feishu-gateway/internal/config"
 	"feishu-gateway/internal/feishu"
 	"feishu-gateway/internal/kafkaio"
@@ -84,9 +87,46 @@ func main() {
 		time.Duration(cfg.RelayPollIntervalMS)*time.Millisecond)
 	go relaySvc.Run(ctx)
 
-	// 7) 飞书 WS 长连接
+	// 7) 飞书 WS 长连接 + @机器人问答链路(Go 侧 I/O: 发占位消息/produce request/edit 答案)
 	if cfg.FeishuAppID != "" && cfg.FeishuAppSecret != "" {
-		fsClient := feishu.NewClient(cfg.FeishuAppID, cfg.FeishuAppSecret, enqueueFunc)
+		// 7a) lark REST client(发消息/edit 消息用, 独立于 WS client)
+		larkClient := lark.NewClient(cfg.FeishuAppID, cfg.FeishuAppSecret)
+		messenger := bot.NewMessenger(larkClient)
+
+		// 7b) AskFunc: 发"思考中"占位消息 → 拿 message_id → produce rag.query.request
+		askFunc := func(ctx context.Context, chatID, question string) error {
+			messageID, err := messenger.SendText(ctx, chatID, "正在思考…")
+			if err != nil {
+				return err
+			}
+			payload, _ := json.Marshal(map[string]any{
+				"message_id": messageID,
+				"chat_id":    chatID,
+				"question":   question,
+				"ask_time":   time.Now().UTC().Format(time.RFC3339),
+			})
+			if err := producer.Send(ctx, kafkaio.TopicRagQueryRequest, messageID, payload); err != nil {
+				slog.Error("produce query request failed", "err", err, "message_id", messageID)
+				return err
+			}
+			slog.Info("query request sent", "message_id", messageID, "chat_id", chatID)
+			return nil
+		}
+
+		// 7c) response consumer: 消费 rag.query.response → edit 占位消息为答案
+		responseConsumer := bot.NewResponseConsumer([]string{cfg.KafkaBootstrap}, messenger)
+		go responseConsumer.Run(ctx)
+		slog.Info("✓ response consumer started", "topic", kafkaio.TopicRagQueryResponse)
+
+		// 7d) feishu WS(注入 URL 入队 + @机器人问答回调)
+		var fsOpts []feishu.Option
+		if cfg.FeishuBotOpenID != "" {
+			fsOpts = append(fsOpts, feishu.WithBot(cfg.FeishuBotOpenID, askFunc))
+			slog.Info("✓ bot @-mention handler enabled", "bot_open_id", cfg.FeishuBotOpenID)
+		} else {
+			slog.Warn("FEISHU_BOT_OPEN_ID 未配置, 跳过 @机器人问答(仅 URL 入队)")
+		}
+		fsClient := feishu.NewClient(cfg.FeishuAppID, cfg.FeishuAppSecret, enqueueFunc, fsOpts...)
 		go func() {
 			if err := fsClient.Start(ctx); err != nil {
 				slog.Error("feishu ws stopped", "err", err)

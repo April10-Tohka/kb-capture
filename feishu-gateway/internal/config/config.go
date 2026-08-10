@@ -14,6 +14,7 @@ import (
 type Config struct {
 	FeishuAppID         string
 	FeishuAppSecret     string
+	FeishuBotOpenID     string // 机器人 open_id, 用于判断 @本机器人(在线问答); 空则不处理 @
 	PGDSN               string
 	KafkaBootstrap      string
 	DedupCooldownSec    int
@@ -35,6 +36,7 @@ func Load() (Config, error) {
 	cfg := Config{
 		FeishuAppID:         firstNonEmpty(os.Getenv("FEISHU_APP_ID"), os.Getenv("LARK_APP_ID")),
 		FeishuAppSecret:     firstNonEmpty(os.Getenv("FEISHU_APP_SECRET"), os.Getenv("LARK_APP_SECRET")),
+		FeishuBotOpenID:     firstNonEmpty(os.Getenv("FEISHU_BOT_OPEN_ID"), os.Getenv("LARK_BOT_OPEN_ID")),
 		PGDSN:               os.Getenv("PG_DSN"),
 		KafkaBootstrap:      envStr("KAFKA_BOOTSTRAP", "localhost:9092"),
 		DedupCooldownSec:    envInt("DEDUP_COOLDOWN_SECONDS", 86400),

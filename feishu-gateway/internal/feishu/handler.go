@@ -37,6 +37,10 @@ type Source struct {
 // EnqueueFunc 由 main 注入: 把归一化 URL + 溯源交给 outbox 服务。feishu 包不直接依赖 outbox/dedup/kafka。
 type EnqueueFunc func(ctx context.Context, normalizedURL string, src Source) error
 
+// AskFunc 由 main 注入: @机器人提问时, 发占位消息 + produce rag.query.request。
+// feishu 包不直接依赖 bot/kafka, 便于解耦与单测。
+type AskFunc func(ctx context.Context, chatID, question string) error
+
 // handleMessage 是 im.message.receive_v1 (P2) 事件回调。
 func (c *Client) handleMessage(ctx context.Context, event *larkim.P2MessageReceiveV1) error {
 	if event == nil || event.Event == nil || event.Event.Message == nil {
@@ -87,6 +91,17 @@ func (c *Client) handleMessage(ctx context.Context, event *larkim.P2MessageRecei
 		return nil
 	}
 
+	// @机器人问答分支: 若消息 @了本机器人(且配置了 botOpenID), 走问答链路, 不做 URL 入队。
+	if c.botOpenID != "" && c.askFunc != nil {
+		if question, ok := extractMentionQuestion(text, msg, c.botOpenID); ok {
+			slog.Info("bot mentioned, dispatch to ask", "chat_id", chatID, "message_id", messageID)
+			if err := c.askFunc(ctx, chatID, question); err != nil {
+				slog.Error("ask failed", "err", err, "chat_id", chatID, "message_id", messageID)
+			}
+			return nil
+		}
+	}
+
 	urls := urlx.Extract(text)
 	if len(urls) == 0 {
 		slog.Info("feishu message without url", "chat_id", chatID, "message_id", messageID)
@@ -107,4 +122,34 @@ func (c *Client) handleMessage(ctx context.Context, event *larkim.P2MessageRecei
 		slog.Info("url accepted from feishu", "url", norm, "raw", raw, "message_id", messageID, "chat_id", chatID)
 	}
 	return nil
+}
+
+// extractMentionQuestion 检查消息是否 @了本机器人(botOpenID), 若是则去掉所有 @占位符返回问题文本。
+//
+// 飞书 text 消息里 @实体显示为 mention.key(如 "@_user_1"); 去掉后剩余即为用户问题。
+// 未 @本机器人 或 去掉后为空 → 返回 ("", false)。
+func extractMentionQuestion(text string, msg *larkim.EventMessage, botOpenID string) (string, bool) {
+	if msg.Mentions == nil {
+		return "", false
+	}
+	mentioned := false
+	for _, m := range msg.Mentions {
+		if m == nil {
+			continue
+		}
+		if m.Id != nil && m.Id.OpenId != nil && *m.Id.OpenId == botOpenID {
+			mentioned = true
+		}
+		if m.Key != nil {
+			text = strings.ReplaceAll(text, *m.Key, "")
+		}
+	}
+	if !mentioned {
+		return "", false
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return "", false
+	}
+	return text, true
 }
