@@ -24,6 +24,9 @@
 | `rag.extract.failed` | Extractor → DLQ 消费者 | `url` | `{url, error_type, error_message, retry_count}` |
 | `rag.embed.failed` | Embedder → DLQ 消费者 | `url` | `{url, error_type, error_message, retry_count}` |
 | `rag.url.completed` | Embedder →（可选下游订阅方） | `url` | `{url, chunk_count, content_hash, completed_time}` |
+| `rag.query.request` | feishu-gateway（Go）→ rag_online（Python） | `message_id` | `{message_id, chat_id, question, ask_time}` |
+| `rag.query.response` | rag_online → feishu-gateway | `message_id` | `{message_id, status, answer, citations, intent, latency_ms}` |
+| `rag.query.log` | rag_online → logging_consumer | `message_id` | `{id, message_id, chat_id, raw_query, rewritten_query, intent, retrieved_point_ids, reranked_point_ids, answer, status, latency_ms}` |
 
 ## 各 Topic 详细 Schema
 

@@ -82,6 +82,24 @@ CREATE TABLE rag.processing_failures (
 );
 CREATE INDEX idx_processing_failures_url ON rag.processing_failures (url);
 
+-- 查询日志(在线阶段, 由 logging_consumer 消费 rag.query.log 异步写入)
+CREATE TABLE rag.query_log (
+    id                   UUID PRIMARY KEY,
+    message_id           TEXT,
+    chat_id              TEXT,
+    raw_query            TEXT NOT NULL,
+    rewritten_query      TEXT,
+    intent               TEXT,
+    retrieved_point_ids  JSONB,
+    reranked_point_ids   JSONB,
+    answer               TEXT,
+    status               TEXT,
+    latency_ms           INTEGER,
+    created_at           TIMESTAMP WITH TIME ZONE DEFAULT now()
+);
+CREATE INDEX idx_query_log_created ON rag.query_log (created_at);
+CREATE INDEX idx_query_log_intent ON rag.query_log (intent);
+
 -- updated_at 自动维护触发器(url_state)
 CREATE FUNCTION rag.set_updated_at() RETURNS trigger
     LANGUAGE plpgsql
