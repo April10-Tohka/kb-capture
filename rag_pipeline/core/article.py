@@ -201,6 +201,10 @@ class ArticleGenerator:
         self._api_key = api_key
         self._model = model
 
+    @property
+    def model(self) -> str:
+        return self._model
+
     def generate(self, article: ArticleInput) -> KnowledgeArticle:
         prompt = build_article_prompt(article)
         raw = self._call_llm(prompt)
