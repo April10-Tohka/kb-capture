@@ -11,10 +11,12 @@ from uuid import UUID
 STATUS_PENDING = "pending"
 STATUS_FETCHING = "fetching"
 STATUS_EXTRACTING = "extracting"
+STATUS_ARTICLE_GENERATING = "article_generating"
 STATUS_EMBEDDING = "embedding"
 STATUS_SUCCESS = "success"
 STATUS_FETCH_FAILED = "fetch_failed"
 STATUS_EXTRACT_FAILED = "extract_failed"
+STATUS_ARTICLE_FAILED = "article_failed"
 STATUS_EMBED_FAILED = "embed_failed"
 STATUS_LOW_QUALITY = "low_quality"
 STATUS_DELETED = "deleted"
@@ -35,6 +37,12 @@ class UrlState:
     error_message: Optional[str]
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+    # —— 0003 新增(末尾, 默认 None, 向后兼容旧 SELECT 不含这些列时 dataclass 仍可构造) ——
+    author: Optional[str] = None
+    article_id: Optional[str] = None
+    article_path: Optional[str] = None
+    ai_metadata_version: Optional[int] = None
+    ai_generated_at: Optional[datetime] = None
 
 
 @dataclass

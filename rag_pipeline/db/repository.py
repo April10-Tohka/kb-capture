@@ -32,7 +32,8 @@ class Repository:
                 """
                 SELECT url, content_hash, status, title, published_time, lang,
                        raw_html_path, chunk_count, last_crawl_time, last_checked_time,
-                       error_message, created_at, updated_at
+                       error_message, created_at, updated_at,
+                       author, article_id, article_path, ai_metadata_version, ai_generated_at
                 FROM rag.url_state WHERE url = %s
                 """,
                 (url,),
@@ -63,7 +64,7 @@ class Repository:
 
     def set_fetch_meta(
         self, url: str, raw_html_path: str, title: Optional[str] = None,
-        lang: Optional[str] = None, published_time=None,
+        lang: Optional[str] = None, published_time=None, author: Optional[str] = None,
     ) -> None:
         with self._conn.cursor() as cur:
             cur.execute(
@@ -71,10 +72,11 @@ class Repository:
                 UPDATE rag.url_state
                 SET raw_html_path = %s, title = COALESCE(%s, title),
                     lang = COALESCE(%s, lang),
-                    published_time = COALESCE(%s, published_time)
+                    published_time = COALESCE(%s, published_time),
+                    author = COALESCE(%s, author)
                 WHERE url = %s
                 """,
-                (raw_html_path, title, lang, published_time, url),
+                (raw_html_path, title, lang, published_time, author, url),
             )
 
     def set_content_hash(self, url: str, content_hash: str) -> None:
@@ -100,6 +102,22 @@ class Repository:
                 WHERE url = %s
                 """,
                 (chunk_count, url),
+            )
+
+    def set_article_asset(
+        self, url: str, *, article_id: str, article_path: str,
+        ai_metadata_version: int, ai_generated_at,
+    ) -> None:
+        """Article Asset 写完后调用(见 docs/temp.md §19): 记录 article_id/path/版本/生成时间。"""
+        with self._conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE rag.url_state
+                SET article_id = %s, article_path = %s,
+                    ai_metadata_version = %s, ai_generated_at = %s
+                WHERE url = %s
+                """,
+                (article_id, article_path, ai_metadata_version, ai_generated_at, url),
             )
 
     # ---------------- chunk_registry ----------------

@@ -53,8 +53,14 @@ CREATE TABLE rag.url_state (
     last_checked_time   TIMESTAMP WITH TIME ZONE,
     error_message       TEXT,
     created_at          TIMESTAMP WITH TIME ZONE DEFAULT now(),
-    updated_at          TIMESTAMP WITH TIME ZONE DEFAULT now()
+    updated_at          TIMESTAMP WITH TIME ZONE DEFAULT now(),
+    author              TEXT,
+    article_id          TEXT,
+    article_path        TEXT,
+    ai_metadata_version INTEGER,
+    ai_generated_at     TIMESTAMP WITH TIME ZONE
 );
+CREATE UNIQUE INDEX uq_url_state_article_id ON rag.url_state (article_id) WHERE (article_id IS NOT NULL);
 
 -- chunk 级注册表: 每个 URL 当前在 Qdrant 中的所有 point_id
 CREATE TABLE rag.chunk_registry (
