@@ -38,7 +38,7 @@ class TestMetadata(unittest.TestCase):
         self.assertEqual(p["section_path"], "A > B")
         self.assertEqual(p["content_hash"], "abc123")
         self.assertEqual(p["text"], "body")
-        self.assertEqual(p["source_type"], "tech_blog")
+        self.assertEqual(p["source_type"], "blog")
         self.assertIn("crawl_time", p)
 
 

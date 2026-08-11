@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 STAGE_OF = {
     "rag.url.ingest": "fetch",
     "rag.content.fetched": "extract",
+    "rag.article.ready": "article",
     "rag.chunk.ready": "embed",
 }
 

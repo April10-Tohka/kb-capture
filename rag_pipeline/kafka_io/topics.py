@@ -13,10 +13,15 @@ RAG_CONTENT_FETCHED: Final[str] = "rag.content.fetched"
 # Fetcher → DLQ
 RAG_FETCH_FAILED: Final[str] = "rag.fetch.failed"
 
-# Extractor → Embedder
-RAG_CHUNK_READY: Final[str] = "rag.chunk.ready"
+# Extractor → ArticleService
+RAG_ARTICLE_READY: Final[str] = "rag.article.ready"
 # Extractor → DLQ
 RAG_EXTRACT_FAILED: Final[str] = "rag.extract.failed"
+# ArticleService → DLQ
+RAG_ARTICLE_FAILED: Final[str] = "rag.article.failed"
+
+# ArticleService → Embedder
+RAG_CHUNK_READY: Final[str] = "rag.chunk.ready"
 
 # Embedder → DLQ
 RAG_EMBED_FAILED: Final[str] = "rag.embed.failed"
@@ -27,10 +32,11 @@ RAG_URL_COMPLETED: Final[str] = "rag.url.completed"
 FAILED_TOPIC_OF: Final[dict[str, str]] = {
     RAG_URL_INGEST: RAG_FETCH_FAILED,
     RAG_CONTENT_FETCHED: RAG_EXTRACT_FAILED,
+    RAG_ARTICLE_READY: RAG_ARTICLE_FAILED,
     RAG_CHUNK_READY: RAG_EMBED_FAILED,
 }
 # 失败 topic → 重投回的原始 topic(DLQ 退避后重新 produce)
 ORIGIN_TOPIC_OF: Final[dict[str, str]] = {v: k for k, v in FAILED_TOPIC_OF.items()}
 ALL_FAILED_TOPICS: Final[tuple[str, ...]] = (
-    RAG_FETCH_FAILED, RAG_EXTRACT_FAILED, RAG_EMBED_FAILED,
+    RAG_FETCH_FAILED, RAG_EXTRACT_FAILED, RAG_ARTICLE_FAILED, RAG_EMBED_FAILED,
 )

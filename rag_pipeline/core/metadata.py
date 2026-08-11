@@ -29,7 +29,7 @@ def build_chunk_payload(
     published_time: Optional[str],
     crawl_time: Optional[datetime] = None,
     content_hash_str: str,
-    source_type: str = "tech_blog",
+    source_type: str = "blog",
 ) -> dict[str, Any]:
     """组装写入 Qdrant 的 chunk payload(见 docs §5.5)。"""
     return {

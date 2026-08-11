@@ -23,7 +23,7 @@ BOOTSTRAP="kafka:9092"
 #   - rag_pipeline/kafka_io/topics.py          (Python RAG 管道, 待开发)
 # rag.* : 新设计(feishu-gateway + rag_pipeline)的 topic 链(见 docs/feishu_rag_gateway_design.md / docs/rag_offline_pipeline_qdrant.md)
 # 其余  : 旧 go/ + python/ 遗留 topic, 在 Python 侧按新设计重建前保留不删。
-TOPICS="rag.url.ingest rag.content.fetched rag.fetch.failed rag.chunk.ready rag.extract.failed rag.embed.failed rag.url.completed article.tasks article.tasks.process article.tasks.retry article.tasks.dlq article.sync notes.sync.dlq feishu.rag feishu.rag.results"
+TOPICS="rag.url.ingest rag.content.fetched rag.fetch.failed rag.article.ready rag.article.failed rag.chunk.ready rag.extract.failed rag.embed.failed rag.url.completed article.tasks article.tasks.process article.tasks.retry article.tasks.dlq article.sync notes.sync.dlq feishu.rag feishu.rag.results"
 
 for t in $TOPICS; do
   "$KAFKA_TOPICS_SH" \

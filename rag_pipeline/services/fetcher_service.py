@@ -37,14 +37,17 @@ class FetcherService(BaseConsumer):
         self.repo.set_status(url, "fetching")
         logger.info("fetching", extra={"url": url})
         try:
-            html, http_status, content_type = fetch.fetch(
+            html, http_status, content_type, final_url, fetch_method = fetch.fetch(
                 url, timeout=self.cfg.fetch_timeout, max_retries=self.cfg.fetch_max_retries
             )
         except fetch.FetchError as e:
             self.repo.set_status(url, "fetch_failed", str(e))
             raise  # BaseConsumer → rag.fetch.failed
 
-        raw_html_path = save_snapshot(url, self.cfg.raw_dir, html, http_status, content_type)
+        raw_html_path = save_snapshot(
+            url, self.cfg.raw_dir, html, http_status, content_type,
+            final_url=final_url, fetch_method=fetch_method,
+        )
         self.repo.set_fetch_meta(url, str(raw_html_path))
         self.producer.send(
             RAG_CONTENT_FETCHED,
@@ -54,6 +57,8 @@ class FetcherService(BaseConsumer):
                 "raw_html_path": str(raw_html_path),
                 "fetch_time": datetime.now(timezone.utc).isoformat(),
                 "http_status": http_status,
+                "final_url": final_url,
+                "fetch_method": fetch_method,
             },
         )
 

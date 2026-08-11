@@ -27,7 +27,10 @@ class TestSnapshot(unittest.TestCase):
     def test_save_load_roundtrip(self):
         with tempfile.TemporaryDirectory() as d:
             url = "https://example.com/post/123"
-            hp = raw_snapshot.save_snapshot(url, d, "<html>x</html>", 200, "text/html")
+            hp = raw_snapshot.save_snapshot(
+                url, d, "<html>x</html>", 200, "text/html",
+                final_url="https://example.com/post/123", fetch_method="http",
+            )
             self.assertTrue(hp.exists())
             self.assertEqual(hp.suffix, ".html")
             # meta 文件成对
@@ -36,6 +39,11 @@ class TestSnapshot(unittest.TestCase):
             meta = json.loads(mp.read_text(encoding="utf-8"))
             self.assertEqual(meta["url"], url)
             self.assertEqual(meta["http_status"], 200)
+            self.assertEqual(meta["final_url"], url)
+            self.assertEqual(meta["fetch_method"], "http")
+            self.assertIn("content_length", meta)
+            self.assertIn("fetched_at", meta)
+            self.assertEqual(meta["raw_file"], hp.name)
             # 读回
             html, meta2 = raw_snapshot.load_snapshot(str(hp))
             self.assertEqual(html, "<html>x</html>")

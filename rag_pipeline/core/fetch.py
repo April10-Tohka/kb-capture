@@ -42,8 +42,13 @@ def _fetch_playwright(url: str, timeout: float) -> str:
     return html
 
 
-def fetch(url: str, timeout: float = 30.0, max_retries: int = 3) -> tuple[str, int, Optional[str]]:
-    """抓取 url, 返回 (html, http_status, content_type)。失败抛 FetchError。"""
+def fetch(url: str, timeout: float = 30.0, max_retries: int = 3) -> tuple[str, int, Optional[str], str, str]:
+    """抓取 url, 返回 (html, http_status, content_type, final_url, fetch_method)。
+
+    final_url: httpx 跟随重定向后的最终 URL(playwright 兜底时为原 url)。
+    fetch_method: "http" 或 "playwright"(SPA 兜底)。
+    失败抛 FetchError。
+    """
     import httpx
 
     last_err: Optional[Exception] = None
@@ -58,13 +63,16 @@ def fetch(url: str, timeout: float = 30.0, max_retries: int = 3) -> tuple[str, i
             if r.status_code >= 500 or r.status_code == 429:
                 raise FetchError(f"http {r.status_code}")  # 可重试
             html = r.text
+            final_url = str(r.url)
+            fetch_method = "http"
             if _is_spa(html):
                 logger.info("spa detected, fallback to playwright", extra={"url": url})
                 try:
                     html = _fetch_playwright(url, timeout)
+                    fetch_method = "playwright"
                 except Exception as e:  # noqa: BLE001
                     logger.warning("playwright fallback failed, keep httpx html", extra={"url": url, "err": str(e)})
-            return html, r.status_code, r.headers.get("content-type")
+            return html, r.status_code, r.headers.get("content-type"), final_url, fetch_method
         except FetchError as e:
             last_err = e
             if str(e) in ("http 403", "http 404"):

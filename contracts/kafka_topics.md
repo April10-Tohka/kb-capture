@@ -18,9 +18,11 @@
 | Topic | Producer → Consumer | Key | Value 要点 |
 | --- | --- | --- | --- |
 | `rag.url.ingest` | feishu-gateway（Go）→ Fetcher（Python） | `url` | `{url, priority, enqueue_time, source}` |
-| `rag.content.fetched` | Fetcher → Extractor | `url` | `{url, raw_html_path, fetch_time, http_status}` |
+| `rag.content.fetched` | Fetcher → Extractor | `url` | `{url, raw_html_path, fetch_time, http_status, final_url, fetch_method}` |
 | `rag.fetch.failed` | Fetcher → DLQ 消费者 | `url` | `{url, error_type, error_message, retry_count}` |
-| `rag.chunk.ready` | Extractor → Embedder | `url` | `{url, content_hash, chunks: [...]}`（chunk 含 text + metadata） |
+| `rag.article.ready` | Extractor → ArticleService | `url` | `{url, markdown, title, author, lang, published_time, content_hash, raw_html_path, fetch_time, http_status, final_url, fetch_method}` |
+| `rag.article.failed` | ArticleService → DLQ 消费者 | `url` | `{url, error_type, error_message, retry_count}` |
+| `rag.chunk.ready` | ArticleService → Embedder | `url` | `{url, content_hash, chunks: [...]}`（chunk 含 text + metadata） |
 | `rag.extract.failed` | Extractor → DLQ 消费者 | `url` | `{url, error_type, error_message, retry_count}` |
 | `rag.embed.failed` | Embedder → DLQ 消费者 | `url` | `{url, error_type, error_message, retry_count}` |
 | `rag.url.completed` | Embedder →（可选下游订阅方） | `url` | `{url, chunk_count, content_hash, completed_time}` |

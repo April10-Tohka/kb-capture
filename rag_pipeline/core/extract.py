@@ -1,6 +1,6 @@
-"""正文提取(见 docs §5.2): trafilatura → Markdown 为主, readability-lxml 兜底。
+"""正文提取(见 docs §5.2 + docs/temp.md §6): trafilatura → Markdown 为主, readability-lxml 兜底。
 
-返回 {markdown, title, lang, published_time}。trafilatura/readability 懒导入。
+返回 {markdown, title, author, lang, published_time}。trafilatura/readability 懒导入。
 语言检测用简单 CJK 占比启发(个人项目足够, 避免引入 langdetect)。
 """
 from __future__ import annotations
@@ -41,11 +41,13 @@ def extract(html: str) -> Optional[dict]:
         favor_precision=True,
     )
     title: Optional[str] = None
+    author: Optional[str] = None
     published_time: Optional[str] = None
     try:
         meta = trafilatura.extract_metadata(html)
         if meta:
             title = meta.title or None
+            author = meta.author or None
             published_time = meta.date or None
     except Exception:  # noqa: BLE001
         logger.debug("trafilatura metadata failed", exc_info=True)
@@ -67,6 +69,7 @@ def extract(html: str) -> Optional[dict]:
     return {
         "markdown": markdown.strip(),
         "title": title,
+        "author": author,
         "lang": detect_lang(markdown),
         "published_time": published_time,
     }

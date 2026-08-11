@@ -1,7 +1,8 @@
-"""Extractor 服务(见 docs §5.2): 消费 rag.content.fetched → 提取 Markdown → 内容 hash 去重
-→ 分块 → 产 rag.chunk.ready。失败转 rag.extract.failed; 内容未变化仅更新 last_checked。
+"""Extractor 服务(见 docs/temp.md §16/§18): 消费 rag.content.fetched → 提取 Markdown
+→ 内容 hash 去重 → 产 rag.article.ready(markdown + 元信息, 不分块)。
 
-状态流转: fetching → extracting →(hash 命中 success; 低质量 low_quality; 成功产 chunk 后交 Embedder)。
+状态流转: fetching → extracting →(hash 命中 success; 低质量 low_quality; 成功产 article.ready 交 ArticleService)。
+分块职责移到 ArticleService(M4)。
 """
 from __future__ import annotations
 
@@ -10,12 +11,12 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from ..config import Config
-from ..core import chunk, extract
-from ..core.metadata import build_chunk_payload, content_hash
+from ..core import extract
+from ..core.metadata import content_hash
 from ..db.repository import Repository
 from ..kafka_io.consumer_base import BaseConsumer
 from ..kafka_io.producer import Producer
-from ..kafka_io.topics import RAG_CHUNK_READY, RAG_CONTENT_FETCHED, RAG_EXTRACT_FAILED
+from ..kafka_io.topics import RAG_ARTICLE_READY, RAG_CONTENT_FETCHED, RAG_EXTRACT_FAILED
 from ..storage.raw_snapshot import load_snapshot
 
 logger = logging.getLogger(__name__)
@@ -67,41 +68,42 @@ class ExtractorService(BaseConsumer):
         markdown = result["markdown"]
         new_hash = content_hash(markdown)
 
-        # 内容 hash 去重: 未变化则仅更新 last_checked, 不产 chunk.ready
+        # 内容 hash 去重: 未变化则仅更新 last_checked, 不产 article.ready
         state = self.repo.get_url_state(url)
         if state and state.content_hash == new_hash:
             self.repo.update_last_checked(url)
             self.repo.set_status(url, "success")
-            logger.info("content unchanged, skip re-embed", extra={"url": url})
+            logger.info("content unchanged, skip", extra={"url": url})
             return
 
-        # 更新 content_hash + 元信息
+        # 更新 content_hash + 元信息(含 author)
         self.repo.set_content_hash(url, new_hash)
         self.repo.set_fetch_meta(
             url, raw_html_path, title=result.get("title"), lang=result.get("lang"),
             published_time=_parse_dt(result.get("published_time")),
+            author=result.get("author"),
         )
 
-        chunks = chunk.split(url, markdown)
-        if not chunks:
-            self.repo.set_status(url, "low_quality")
-            raise ExtractError("no chunks produced")
-
-        chunk_payloads = [
-            build_chunk_payload(
-                url=url, chunk=c, chunk_count=len(chunks),
-                title=result.get("title"), lang=result.get("lang"),
-                published_time=result.get("published_time"),
-                content_hash_str=new_hash,
-            )
-            for c in chunks
-        ]
+        # 产 rag.article.ready(markdown + 元信息, 不分块; 分块由 ArticleService 负责)
         self.producer.send(
-            RAG_CHUNK_READY,
+            RAG_ARTICLE_READY,
             key=url,
-            value={"url": url, "content_hash": new_hash, "chunks": chunk_payloads},
+            value={
+                "url": url,
+                "markdown": markdown,
+                "title": result.get("title"),
+                "author": result.get("author"),
+                "lang": result.get("lang"),
+                "published_time": result.get("published_time"),
+                "content_hash": new_hash,
+                "raw_html_path": str(raw_html_path),
+                "fetch_time": value.get("fetch_time"),
+                "http_status": value.get("http_status"),
+                "final_url": value.get("final_url"),
+                "fetch_method": value.get("fetch_method"),
+            },
         )
-        logger.info("chunks ready", extra={"url": url, "count": len(chunks)})
+        logger.info("article ready", extra={"url": url})
 
 
 def main() -> None:
