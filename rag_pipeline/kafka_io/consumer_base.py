@@ -28,23 +28,35 @@ class BaseConsumer:
         self._topic = topic
         self._failed_topic = failed_topic
         self._producer = producer
-        self._consumer = KafkaConsumer(
-            topic,
-            bootstrap_servers=bootstrap_servers,
-            group_id=group_id,
-            enable_auto_commit=False,
-            auto_offset_reset=auto_offset_reset,
-            key_deserializer=lambda b: (b.decode("utf-8") if b else ""),
-            value_deserializer=_json_loads,
-            consumer_timeout_ms=1000,  # 让迭代可被打断(便于优雅退出轮询)
-        )
+        self._bootstrap_servers = bootstrap_servers
+        self._group_id = group_id
+        self._auto_offset_reset = auto_offset_reset
+        # 懒连接: 不在 __init__ 建 KafkaConsumer, 便于无 broker 环境下实例化/单测。
+        # 真正连接推迟到 run() / _ensure_consumer()。
+        self._consumer = None
 
     def handle(self, value: dict[str, Any]) -> None:
         """子类实现: 处理一条消息(已反序列化为 dict)。抛异常即视为失败。"""
         raise NotImplementedError
 
+    def _ensure_consumer(self) -> KafkaConsumer:
+        """首次调用时创建 KafkaConsumer(连接 broker), 之后复用。"""
+        if self._consumer is None:
+            self._consumer = KafkaConsumer(
+                self._topic,
+                bootstrap_servers=self._bootstrap_servers,
+                group_id=self._group_id,
+                enable_auto_commit=False,
+                auto_offset_reset=self._auto_offset_reset,
+                key_deserializer=lambda b: (b.decode("utf-8") if b else ""),
+                value_deserializer=_json_loads,
+                consumer_timeout_ms=1000,  # 让迭代可被打断(便于优雅退出轮询)
+            )
+        return self._consumer
+
     def run(self) -> None:
         logger.info("consumer started", extra={"topic": self._topic})
+        self._ensure_consumer()
         for msg in self._consumer:
             value = msg.value or {}
             url = value.get("url") or msg.key or ""
@@ -71,6 +83,8 @@ class BaseConsumer:
                 self._consumer.commit()
 
     def close(self) -> None:
+        if self._consumer is None:
+            return
         try:
             self._consumer.commit()
         except Exception:  # noqa: BLE001

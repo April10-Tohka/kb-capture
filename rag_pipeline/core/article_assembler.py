@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Callable
 
 from . import chunk as chunk_mod
@@ -67,21 +66,16 @@ def assemble_asset(
     article_id = ulid_util.new_article_id()
     article_store.create_article_dir(library_dir, article_id)
 
-    # 迁移 snapshot: data/raw/{hash}.html + .meta.json → article/snapshot/
-    if raw_html_path:
-        src_html = Path(raw_html_path)
-        if src_html.exists():
-            src_meta = src_html.with_suffix(".meta.json")
-            if src_meta.exists():
-                article_store.migrate_snapshot(
-                    library_dir=library_dir, article_id=article_id,
-                    src_raw_html=src_html, src_meta_json=src_meta,
-                )
-            else:
-                logger.warning("raw meta.json missing, skip snapshot migrate",
-                               extra={"url": url, "raw_html_path": raw_html_path})
-
     saved_at = datetime.now(timezone.utc).isoformat()
+
+    # 迁移/重建 snapshot: data/raw/{hash}.html + .meta.json → article/snapshot/
+    # ensure_snapshot 容错: 抓取期 meta.json 缺失时会补写最小 meta, 保证 Asset 完整(docs §20)。
+    if raw_html_path:
+        article_store.ensure_snapshot(
+            library_dir=library_dir, article_id=article_id,
+            src_raw_html=raw_html_path, url=url, final_url=final_url, saved_at=saved_at,
+        )
+
     src_type = source_type_mod.detect_source_type(url)
 
     md = render_article_md(
