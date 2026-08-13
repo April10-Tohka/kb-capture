@@ -29,5 +29,6 @@
 
 ## 6.硬性约束（不可违反）
 
-1. 所有业务`Kafka Topic`必须首先定义在`contracts/kafka_topics.md`。禁止代码自行创建未定义 Topic。
-2. 所有业务数据库表必须首先定义在`contracts/database_schema.md`。禁止代码自行创建、修改、删除数据库表字段。
+1. 所有业务`Kafka Topic`必须首先定义在`contracts/kafka/kafka_topics.md`。禁止代码自行创建未定义 Topic。
+2. 所有业务数据库表必须首先定义在`contracts/database/database_schema.md`。禁止代码自行创建、修改、删除数据库表字段。
+3. 所有业务`Kafka Topic`不允许硬编码字符串，必须用常量进行定义。
