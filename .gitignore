@@ -30,3 +30,6 @@ Thumbs.db
 *.log
 *.db
 *.sqlite3
+
+# 忽略Claude 项目上下文文件
+CLAUDE.md
