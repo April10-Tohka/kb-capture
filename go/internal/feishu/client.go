@@ -1,7 +1,35 @@
-// Package feishu — 飞书接入(骨架占位)。
+// Package feishu — 飞书接入。
 //
-// 代码阶段将实现: 事件订阅(长连接/Webhook)、从消息内容提取 URL、
-// 调用 handler 处理、以及(后续阶段)发送完成通知。
+// 采用官方 oapi-sdk-go 的 WebSocket 长连接(免公网回调地址, 适合本地开发):
+// 应用被添加进群后, 群消息通过长连接推送事件, 由 handler 处理。
 package feishu
 
-// TODO(代码阶段): 实现飞书客户端与事件监听
+import (
+	"context"
+
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
+	larkws "github.com/larksuite/oapi-sdk-go/v3/ws"
+)
+
+// Client 封装飞书 WebSocket 长连接客户端。
+type Client struct {
+	ws *larkws.Client
+}
+
+// NewClient 构造长连接客户端, 注册消息接收事件处理。
+// 长连接场景下无需 webhook 的 verificationToken / encryptKey, 传空串。
+func NewClient(appID, appSecret string, handler *Handler) *Client {
+	d := dispatcher.NewEventDispatcher("", "")
+	d.OnP1MessageReceiveV1(handler.HandleMessage)
+
+	wsClient := larkws.NewClient(appID, appSecret,
+		larkws.WithEventHandler(d),
+		larkws.WithAutoReconnect(true),
+	)
+	return &Client{ws: wsClient}
+}
+
+// Start 启动长连接并阻塞, 直到 ctx 取消或连接异常退出。
+func (c *Client) Start(ctx context.Context) error {
+	return c.ws.Start(ctx)
+}
