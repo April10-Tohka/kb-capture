@@ -20,6 +20,7 @@ import (
 	"kb-capture/gateway/internal/kafkaio"
 	"kb-capture/gateway/internal/outbox"
 	"kb-capture/gateway/internal/relay"
+	"kb-capture/gateway/internal/rescue"
 )
 
 func main() {
@@ -52,6 +53,12 @@ func main() {
 	defer stop()
 
 	go relaySvc.Run(ctx)
+
+	// 补偿(救援): 重新投递卡在 pending 且消息将死的文章(Python 未消费时保证消息始终新鲜)
+	if cfg.RescueEnabled {
+		rescueSvc := rescue.NewService(pool, topic, cfg.RescueInterval, cfg.RescueAfter)
+		go rescueSvc.Run(ctx)
+	}
 
 	// 飞书接入(长连接); 未配置凭据时跳过, 仅运行 relay
 	if cfg.LarkAppID != "" && cfg.LarkAppSecret != "" {

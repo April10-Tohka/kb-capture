@@ -49,15 +49,7 @@ func (s *Service) EnqueueURL(ctx context.Context, rawURL string, userID string, 
 	}
 
 	articleID := uuid.NewString()
-	payload := submittedPayload{
-		ArticleID:   articleID,
-		URL:         normalized,
-		RawURL:      rawURL,
-		UserID:      userID,
-		SubmittedAt: time.Now().UTC(),
-		Source:      src,
-	}
-	payloadBytes, err := json.Marshal(payload)
+	payloadBytes, err := BuildSubmittedPayload(articleID, normalized, rawURL, userID, time.Now().UTC(), src)
 	if err != nil {
 		return EnqueueResult{}, fmt.Errorf("outbox: marshal payload: %w", err)
 	}
@@ -115,4 +107,17 @@ func (s *Service) EnqueueURL(ctx context.Context, rawURL string, userID string, 
 	slog.Info("url enqueued (outbox pending)",
 		"url", normalized, "article_id", articleID, "outbox_id", id)
 	return EnqueueResult{Enqueued: true, ArticleID: articleID, URL: normalized, OutboxID: id}, nil
+}
+
+// BuildSubmittedPayload 构造 submitted 事件消息体(与 contracts/kafka/kafka_topics.md §3.1 对齐)。
+// 补偿(rescue)重放原始消息时复用同一构造逻辑。
+func BuildSubmittedPayload(articleID, url, rawURL, userID string, submittedAt time.Time, src Source) ([]byte, error) {
+	return json.Marshal(submittedPayload{
+		ArticleID:   articleID,
+		URL:         url,
+		RawURL:      rawURL,
+		UserID:      userID,
+		SubmittedAt: submittedAt,
+		Source:      src,
+	})
 }

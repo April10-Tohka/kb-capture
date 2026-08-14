@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Config 汇总网关运行所需的全部配置。
@@ -28,6 +29,11 @@ type Config struct {
 	// 应用
 	AppEnv           string // topic 环境前缀, 如 dev
 	DedupCooldownSec int    // URL 去重冷却窗口(秒)
+
+	// 补偿(救援): 重新投递卡在 pending 且消息将死的文章
+	RescueEnabled  bool          // 是否启用救援循环
+	RescueInterval time.Duration // 救援扫描周期
+	RescueAfter    time.Duration // 距上次投递超过该时长即判定消息将死(须小于 Kafka 保留期)
 }
 
 // Load 从环境变量加载配置, 未设置的项使用默认值。
@@ -37,6 +43,19 @@ func Load() (*Config, error) {
 	cooldown, err := strconv.Atoi(getenv("DEDUP_COOLDOWN_SEC", "3600"))
 	if err != nil {
 		return nil, fmt.Errorf("config: DEDUP_COOLDOWN_SEC 非法: %w", err)
+	}
+
+	rescueEnabled, err := strconv.ParseBool(getenv("RESCUE_ENABLED", "true"))
+	if err != nil {
+		return nil, fmt.Errorf("config: RESCUE_ENABLED 非法: %w", err)
+	}
+	rescueInterval, err := time.ParseDuration(getenv("RESCUE_INTERVAL", "6h"))
+	if err != nil {
+		return nil, fmt.Errorf("config: RESCUE_INTERVAL 非法: %w", err)
+	}
+	rescueAfter, err := time.ParseDuration(getenv("RESCUE_AFTER", "144h")) // 默认 6 天, 保活优先
+	if err != nil {
+		return nil, fmt.Errorf("config: RESCUE_AFTER 非法: %w", err)
 	}
 
 	dsn := fmt.Sprintf(
@@ -56,6 +75,9 @@ func Load() (*Config, error) {
 		KafkaBroker:      getenv("KAFKA_BROKER", "localhost:9093"),
 		AppEnv:           getenv("APP_ENV", "dev"),
 		DedupCooldownSec: cooldown,
+		RescueEnabled:    rescueEnabled,
+		RescueInterval:   rescueInterval,
+		RescueAfter:      rescueAfter,
 	}, nil
 }
 
