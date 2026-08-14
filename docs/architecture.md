@@ -15,7 +15,7 @@
 
 | 组件 | 语言 | 职责 |
 | :--- | :--- | :--- |
-| Go 网关 | Go | 飞书接入；从事件提取 URL；URL 归一化；冷却去重(`url_seen`)；Transactional Outbox 保证消息不丢失；relay 后台投递 |
+| Go 网关 | Go | 飞书接入；从事件提取 URL；URL 归一化；冷却去重(`url_seen`)；Transactional Outbox 保证消息不丢失；relay 后台投递；rescue 补偿循环重新投递过期消息 |
 | Python 管道 | Python | 5 个独立 stage，通过 Kafka 解耦：URL Dispatcher / Fetch Worker / Extractor / AI Worker / Asset Writer |
 | PostgreSQL | - | 唯一权威源：文章状态、处理日志、知识资产、标签、分类 |
 | Kafka | - | Go 与 Python 之间、Python 各 stage 之间的消息总线 |
@@ -68,6 +68,15 @@
   `rejected` 是正常终结态判定，不走 DLQ。
 - **幂等**：`articles.uk_url` 防止重复资产；`article_assets.uk_article_id` 一对一；
   stage 消费侧以 `article_id` 为 key，同一文章消息有序。
+- **消息补偿（rescue）**：Outbox 只保证「消息最终投递到 Kafka」，不保证被消费。
+  Kafka 保留期（默认 7 天）会物理删除无人消费的消息，导致 `articles` 卡在 `pending`
+  而消息已消失的数据不一致。Go 网关的 `internal/rescue` 后台循环（与 relay 平行）做补偿：
+  周期性扫描 `status='pending'` 且「最近一次投递已超过 `RESCUE_AFTER`（默认 6 天，< 保留期）」
+  的文章（此时消息将死/已死），从 `outbox_events` 读取原始 submitted payload 重新入队，
+  复用 relay 重新投递，使消息始终保持新鲜（**保活优先**）。存在未投递 outbox 行或近期已投递
+  行时跳过，避免重复堆积。Python 消费者需对同一 `article_id` 幂等处理（dispatcher 仅做
+  pending→fetching 状态流转），重复 submitted 无副作用。配置：
+  `RESCUE_ENABLED`（默认 true）/ `RESCUE_INTERVAL`（默认 6h）/ `RESCUE_AFTER`（默认 144h）。
 
 ## 6. 存储布局
 
@@ -95,6 +104,7 @@ go/                          # 飞书网关 (Go)
     ├── dedup/               # url_seen 冷却去重
     ├── outbox/              # outbox_events 读写 + 事务编排
     ├── relay/               # outbox 后台投递循环
+    ├── rescue/              # 补偿循环: 重新投递 pending 且消息将死的文章
     └── kafkaio/             # producer + topics.go(topic 常量, 唯一真相源)
 
 python/                      # 抓取-提取-AI-资产管道 (Python)
