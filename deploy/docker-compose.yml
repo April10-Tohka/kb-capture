@@ -80,6 +80,9 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
+    environment:
+      # 透传 topic 环境前缀(取自 deploy/.env 的 TOPIC_ENV), 供 init-topics.sh 读取
+      TOPIC_ENV: ${TOPIC_ENV:-dev}
     volumes:
       - ./kafka/init-topics.sh:/init-topics.sh:ro
     entrypoint: ["/bin/bash", "/init-topics.sh"]
