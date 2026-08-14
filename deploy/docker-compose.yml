@@ -44,6 +44,8 @@ services:
     ports:
       - "9092:9092"   # INTERNAL: kafka-init (docker 网络内) 用 kafka:9092
       - "9093:9093"   # EXTERNAL: go-service (WSL 宿主进程) 用 localhost:9093
+    volumes:
+      - kafka_data:/var/lib/kafka/data
     environment:
       # 官方 apache/kafka 镜像: KAFKA_* 环境变量直接映射到 server.properties
       # (大写 KAFKA_ 前缀, 其余按规则转小写, '.'→'_')
@@ -141,3 +143,4 @@ services:
 
 volumes:
   pgdata:
+  kafka_data:
