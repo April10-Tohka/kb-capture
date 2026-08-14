@@ -7,6 +7,8 @@ package feishu
 import (
 	"context"
 
+	lark "github.com/larksuite/oapi-sdk-go/v3"
+	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
 	larkws "github.com/larksuite/oapi-sdk-go/v3/ws"
 )
@@ -19,11 +21,13 @@ type Client struct {
 // NewClient 构造长连接客户端, 注册消息接收事件处理。
 // 长连接场景下无需 webhook 的 verificationToken / encryptKey, 传空串。
 func NewClient(appID, appSecret string, handler *Handler) *Client {
-	d := dispatcher.NewEventDispatcher("", "")
-	d.OnP1MessageReceiveV1(handler.HandleMessage)
+	eventHandler := dispatcher.NewEventDispatcher("", "")
+	eventHandler.OnP1MessageReceiveV1(handler.HandleMessage)
 
 	wsClient := larkws.NewClient(appID, appSecret,
-		larkws.WithEventHandler(d),
+		larkws.WithDomain(lark.LarkBaseUrl),
+		larkws.WithEventHandler(eventHandler),
+		larkws.WithLogLevel(larkcore.LogLevelDebug),
 		larkws.WithAutoReconnect(true),
 	)
 	return &Client{ws: wsClient}
