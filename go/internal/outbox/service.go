@@ -116,6 +116,3 @@ func (s *Service) EnqueueURL(ctx context.Context, rawURL string, userID string, 
 		"url", normalized, "article_id", articleID, "outbox_id", id)
 	return EnqueueResult{Enqueued: true, ArticleID: articleID, URL: normalized, OutboxID: id}, nil
 }
-
-// Topic 返回当前 service 写入的 kafka topic(供 main 校验/日志)。
-func (s *Service) Topic() string { return s.topic }

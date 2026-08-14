@@ -22,7 +22,7 @@ type Client struct {
 // 长连接场景下无需 webhook 的 verificationToken / encryptKey, 传空串。
 func NewClient(appID, appSecret string, handler *Handler) *Client {
 	eventHandler := dispatcher.NewEventDispatcher("", "")
-	eventHandler.OnP1MessageReceiveV1(handler.HandleMessage)
+	eventHandler.OnP2MessageReceiveV1(handler.HandleMessage)
 
 	wsClient := larkws.NewClient(appID, appSecret,
 		larkws.WithDomain(lark.LarkBaseUrl),
