@@ -133,6 +133,10 @@ python/                      # 抓取-提取-AI-资产管道 (Python)
 
 ## 9. 部署
 
+> 详细步骤（可照做验证）见两份部署文档：
+> - 开发环境：[docs/deploy-dev.md](deploy-dev.md)
+> - 生产环境：[docs/deploy-prod.md](deploy-prod.md)
+
 ### 9.1 环境变量组织（dev / prod 对称拆分）
 
 所有环境变量文件按环境对称命名，**`TOPIC_ENV`（deploy 侧）与 `APP_ENV`（应用侧）必须一致**，

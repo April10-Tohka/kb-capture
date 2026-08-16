@@ -8,10 +8,12 @@ build/
 dist/
 
 # 敏感信息(环境变量文件含凭据; *.example 模板保留入库)
+# 说明: .env.* 忽略全部环境变量文件; 再显式放行 .example / .prod.example 模板
 .env
 .env.*
 !.env.example
 !*.env.example
+!*.env.prod.example
 *.pem
 *.key
 
