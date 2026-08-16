@@ -1,0 +1,21 @@
+# build context 排除项(go/ 目录): 敏感信息与无关文件不进镜像/构建上下文
+# 敏感信息(即使被 .gitignore 忽略, 也禁止进 build context)
+.env*
+!.env.example
+
+# VCS / 编辑器 / 系统文件
+.git
+.gitignore
+.cursor
+.idea
+.vscode
+*.local.md
+.DS_Store
+Thumbs.db
+
+# 文档(镜像内不需要; 项目文档在仓库根, 不进 go/ 上下文)
+*.md
+docs/
+
+# 日志/临时
+*.log

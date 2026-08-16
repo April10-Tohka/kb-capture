@@ -121,9 +121,59 @@ python/                      # 抓取-提取-AI-资产管道 (Python)
 
 ## 8. 本地开发
 
-1. 启动基础设施：`docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d`
-   （PostgreSQL / Kafka / AKHQ；topic 由 `kafka-init` 自动创建，迁移由 `migrate` 服务应用）。
-2. Go 网关与 Python 管道作为宿主进程运行，读取各自目录下 `.env`（见 `go/.env.example`、`python/.env.example`）。
-3. 新增/变更 Topic：先改 `contracts/kafka/kafka_topics.md`，再同步
+1. 一键启动全套（基础设施 + Go 网关容器）：
+   `docker compose --env-file deploy/.env.dev -f deploy/docker-compose.yml up -d --build`
+   （PostgreSQL / Kafka / AKHQ / Go 网关；topic 由 `kafka-init` 自动创建，迁移由 `migrate` 服务应用）。
+2. 停服：`docker compose --env-file deploy/.env.dev -f deploy/docker-compose.yml down`（加 `-v` 清数据卷）。
+3. 单跑 Go 网关调试（不走容器）：`cd go && go run ./cmd/gateway`
+   （`config.Load` 按 `APP_ENV` 读 `go/.env.dev`；连接地址为 localhost，走 Kafka EXTERNAL listener）。
+4. 新增/变更 Topic：先改 `contracts/kafka/kafka_topics.md`，再同步
    `go/internal/kafkaio/topics.go`、`python/kb_pipeline/kafkaio/topics.py`、`deploy/kafka/init-topics.sh`。
-4. 新增/变更表：先改 `contracts/database/database_schema.md`，再在 `deploy/migrations/` 添加迁移。
+5. 新增/变更表：先改 `contracts/database/database_schema.md`，再在 `deploy/migrations/` 添加迁移。
+
+## 9. 部署
+
+### 9.1 环境变量组织（dev / prod 对称拆分）
+
+所有环境变量文件按环境对称命名，**`TOPIC_ENV`（deploy 侧）与 `APP_ENV`（应用侧）必须一致**，
+否则 kafka-init 创建的 topic 前缀与 Go/Python 拼接的 topic 前缀对不上：
+
+| 环境 | docker-compose（kafka-init 用）        | Go 网关（compose env_file 注入） | 前缀 |
+| :--- | :------------------------------------- | :------------------------------- | :--- |
+| dev  | `deploy/.env.dev`（`TOPIC_ENV=dev`）   | `go/.env.dev`（`APP_ENV=dev`）   | `dev` |
+| prod | `deploy/.env.prod`（`TOPIC_ENV=prod`） | `go/.env.prod`（`APP_ENV=prod`） | `prod` |
+
+- `.env.dev` / `.env.prod` 含凭据，被 `.gitignore` 忽略、不入库；模板为 `*.env.example` / `*.env.prod.example`。
+- compose 中 `go-gateway.env_file` 用插值 `${GO_ENV_FILE:-../go/.env.dev}`：dev 零配置默认命中，
+  prod 部署时用 `GO_ENV_FILE=../go/.env.prod` 切换。
+- 容器内 Go 的 `POSTGRES_HOST`/`KAFKA_BROKER` 被 compose `environment` 显式覆盖为服务名
+  （`postgres` / `kafka:9092`），不依赖 EXTERNAL listener。
+
+### 9.2 本地（开发机）
+
+```bash
+# 启动（首次构建镜像）
+docker compose --env-file deploy/.env.dev -f deploy/docker-compose.yml up -d --build
+# 查看网关日志
+docker logs -f kb-go-gateway
+# 停止
+docker compose --env-file deploy/.env.dev -f deploy/docker-compose.yml down
+```
+
+### 9.3 生产（单台云服务器 + docker compose，推荐同构方案）
+
+1. 服务器装 Docker + Compose；拉取代码（`go/.env.prod` 等敏感文件不进 git，需在服务器上
+   由 `go/.env.prod.example` / `deploy/.env.prod.example` 复制填写）。
+2. 按需调整生产参数：
+   - `deploy/.env.prod`：`KAFKA_ADVERTISED_HOST`（仅当有容器外客户端连 EXTERNAL listener 时改
+     内网/公网 IP；全部容器化则保持服务名互访即可）、强密码；
+   - 若多 broker，按 `contracts/kafka/kafka_topics.md` 通用配置调大
+     `deploy/kafka/init-topics.sh` 的 partitions / replication-factor 并同步 kafka 服务 KAFKA_* 参数。
+3. 启动：
+   ```bash
+   GO_ENV_FILE=../go/.env.prod docker compose --env-file deploy/.env.prod -f deploy/docker-compose.yml up -d --build
+   ```
+4. 网络说明：飞书接入为 **WebSocket 长连接出站**，无需公网入站端口/回调 URL；只需保证服务器
+   443 出网可达飞书开放平台。容器间互访走 compose 内部网络（postgres:5432 / kafka:9092）。
+5. 后续 Python 管道容器化时，以 `context: ../python` 加入同套 compose，各 stage 独立服务，
+   env_file 同样按 `${PY_ENV_FILE:-../python/.env.dev}` 注入，连接地址覆盖为服务名。

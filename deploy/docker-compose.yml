@@ -1,21 +1,27 @@
 name: kb-capture
 
-# 个人技术图书馆 — 基础设施编排 (Phase 0)
-# 技术选型: PostgreSQL(唯一权威源) + Kafka(官方 apache/kafka 镜像, KRaft)
+# 个人技术图书馆 — 基础设施 + 应用编排
+# 技术选型: PostgreSQL(唯一权威源) + Kafka(官方 apache/kafka 镜像, KRaft) + Go 网关(容器化)
 #
 # 启动(从仓库根目录执行, 无需 cd deploy):
-#   docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
+#   docker compose --env-file deploy/.env.dev -f deploy/docker-compose.yml up -d --build
 # 停止:
-#   docker compose --env-file deploy/.env -f deploy/docker-compose.yml down   (加 -v 清数据卷)
+#   docker compose --env-file deploy/.env.dev -f deploy/docker-compose.yml down   (加 -v 清数据卷)
 #
-# 网络说明 (Option B: 全部跑在 WSL 内, Go 服务是 WSL 宿主进程):
-#   - 应用通过映射端口访问同一 WSL 内的容器, 走 localhost 即可:
-#       PG      ${POSTGRES_HOST}:5432          (默认 localhost)
-#       Kafka   ${KAFKA_BROKER}                (默认 localhost:9093, EXTERNAL listener)
-#   - Kafka advertised 地址由 KAFKA_ADVERTISED_HOST 控制, 设为 localhost
-#     (原 host.docker.internal 仅 Docker Desktop 可用, 原生 WSL 内客户端解析不到)。
-#   - 容器内互访仍用服务名(kafka:9092 / postgres:5432), 不受影响。
-#   - 相对路径(./kafka, ./migrations)相对 compose 文件所在目录(deploy/)解析, 因此无需 cd deploy。
+# 环境隔离(dev/prod 对称拆分):
+#   - deploy/.env.dev(TOPIC_ENV=dev)   ↔   go/.env.dev(APP_ENV=dev)      —— 本地开发默认
+#   - deploy/.env.prod(TOPIC_ENV=prod) ↔   go/.env.prod(APP_ENV=prod)    —— 生产部署
+#   TOPIC_ENV 与 APP_ENV 必须一致, 否则 kafka-init 建的 topic 名与 Go 拼接的 topic 名对不上。
+#   切换环境:
+#     GO_ENV_FILE=../go/.env.prod docker compose --env-file deploy/.env.prod -f deploy/docker-compose.yml up -d --build
+#
+# 网络说明:
+#   - 容器间互访一律用 compose 网络服务名(postgres:5432 / kafka:9092), 不受宿主影响。
+#   - Kafka EXTERNAL listener(localhost:9093)保留给 WSL 宿主进程/外部客户端
+#     (如本地 go run 调试, 或 host 侧脚本), advertised 地址由 KAFKA_ADVERTISED_HOST 控制。
+#   - 容器化 Go 网关(go-gateway)读 .env.{env} 注入的环境变量, 但连接地址被
+#     environment 显式覆盖为服务名, 不依赖 EXTERNAL listener。
+#   - 相对路径(./kafka, ./migrations, ../go)相对 compose 文件所在目录(deploy/)解析, 因此无需 cd deploy。
 
 services:
   # ===================== PostgreSQL (唯一 system of record) =====================
@@ -137,9 +143,29 @@ services:
       retries: 10
       start_period: 40s
 
-  # ===== App 服务(Go 网关 / Python 各 stage) 在代码阶段添加 =====
-  # 届时各自用 build context 指向 ../go 与 ../python, 连入同一默认网络即可;
-  # 当前开发方式为 WSL 宿主进程运行(读各自目录下 .env)。
+  # ===================== Go 网关(容器化, 连入同一 compose 网络) =====================
+  # 飞书 WebSocket 长连接出站(无需 ports 映射); 读 go/.env.{env} 注入的环境变量。
+  go-gateway:
+    build:
+      context: ../go
+      dockerfile: Dockerfile
+    image: kb-capture/gateway
+    container_name: kb-go-gateway
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    # dev 默认读 ../go/.env.dev(相对 deploy/); 生产用 GO_ENV_FILE=../go/.env.prod 切换
+    env_file:
+      - ${GO_ENV_FILE:-../go/.env.dev}
+    # 容器内连接改用 compose 网络服务名, 显式覆盖 env_file 里的 localhost 值
+    # (compose 中 environment 优先级高于 env_file; 容器内环境变量又优先于 .env 文件)
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      KAFKA_BROKER: kafka:9092
 
 volumes:
   pgdata:

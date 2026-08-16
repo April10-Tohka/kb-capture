@@ -1,8 +1,10 @@
 // Package config — 环境变量配置加载。
 //
 // 运行方式: `cd go && go run ./cmd/gateway`(工作目录为 go/),
-// Load 会优先加载工作目录下的 .env 文件(即 go/.env, 见 go/.env.example),
-// 已存在的进程环境变量优先, 不会被 .env 覆盖。
+// Load 按 APP_ENV 加载对称命名的环境变量文件 `.env.{env}`(默认 dev, 即 go/.env.dev;
+// 见 go/.env.example 与 go/.env.prod.example), 已存在的进程环境变量优先, 不会被文件覆盖。
+// 容器化部署(compose go-gateway)时全部配置经环境变量注入, 工作目录无 .env 文件,
+// loadDotEnv 静默跳过, 不影响运行。
 package config
 
 import (
@@ -38,7 +40,9 @@ type Config struct {
 
 // Load 从环境变量加载配置, 未设置的项使用默认值。
 func Load() (*Config, error) {
-	loadDotEnv(".env")
+	// 对称命名: 按 APP_ENV 加载 .env.{env}(默认 dev → .env.dev); 文件不存在时静默跳过。
+	// 容器内 APP_ENV 由 compose 注入, 工作目录无 .env 文件, 纯环境变量运行。
+	loadDotEnv(".env." + getenv("APP_ENV", "dev"))
 
 	cooldown, err := strconv.Atoi(getenv("DEDUP_COOLDOWN_SEC", "3600"))
 	if err != nil {
